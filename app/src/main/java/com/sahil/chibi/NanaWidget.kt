@@ -42,12 +42,6 @@ class NanaWidget : AppWidgetProvider() {
 
     private fun refresh(c: Context, mgr: AppWidgetManager, ids: IntArray, force: Boolean) {
         draw(c, mgr, ids)
-        if (!prefs(c).getBoolean("mail", true) || !Mail.ready(c)) return
-        if (!force && Mail.unreadAge(c) < 10 * 60 * 1000L) return
-        val pending = goAsync()
-        Thread {
-            try { Mail.refreshUnread(c); draw(c, mgr, ids) } catch (e: Throwable) {} finally { try { pending.finish() } catch (e: Exception) {} }
-        }.start()
     }
 
     companion object {
@@ -215,10 +209,7 @@ class NanaWidget : AppWidgetProvider() {
             val open = PendingIntent.getActivity(c, 3, Intent(c, MainActivity::class.java), flags)
             fun svc(code: Int, act: String): PendingIntent =
                 if (overlay) PendingIntent.getForegroundService(c, code, Intent(c, CompanionService::class.java).setAction(act), flags) else open
-            val showMail = prefs(c).getBoolean("mail", true) && Mail.ready(c)
-            val unread = Mail.unreadCached(c)
             var l1 = greeting(c)
-            if (showMail && unread >= 0) l1 += "  ·  " + unread + " unread"
             val l2 = nextReminder(c)
             for (id in ids) {
                 val o = mgr.getAppWidgetOptions(id)

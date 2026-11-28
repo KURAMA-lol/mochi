@@ -64,7 +64,7 @@ class Dock(private val ctx: Context, private val wm: WindowManager, private val 
         c.setPadding(dp(10), dp(18), dp(10), dp(10))
         val rows = listOf(
             listOf(Triple("chat", "Chat", R.drawable.ni_chat), Triple("browser", "Browser", R.drawable.ni_globe), Triple("screen", "Screen", R.drawable.ni_eye)),
-            listOf(Triple("remind", "Remind", R.drawable.ni_alarm), Triple(if (Mail.ready(ctx)) "mail" else "battery", if (Mail.ready(ctx)) "Mail" else "Battery", if (Mail.ready(ctx)) R.drawable.ni_doc else R.drawable.ni_battery), Triple("settings", "Settings", R.drawable.ni_settings))
+            listOf(Triple("remind", "Remind", R.drawable.ni_alarm), Triple("battery", "Battery", R.drawable.ni_battery), Triple("settings", "Settings", R.drawable.ni_settings))
         )
         for (row in rows) {
             val lr = LinearLayout(ctx)

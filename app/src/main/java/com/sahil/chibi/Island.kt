@@ -240,7 +240,6 @@ class Island(private val ctx: Context, private val wm: WindowManager, private va
         val b = battery(c)
         sb.append(SimpleDateFormat("h:mm a", Locale.getDefault()).format(Date()))
         if (b >= 0) sb.append("  \u00b7  ").append(b).append("% battery")
-        try { val u = Mail.unreadCached(c); if (u >= 0) sb.append("\nMail: ").append(u).append(" unread") } catch (e: Throwable) {}
         try { val n = NanaWidget.nextReminder(c).trim(); if (n.isNotBlank()) sb.append("\n").append(n.take(44)) } catch (e: Throwable) {}
         infoT?.text = sb.toString()
     }

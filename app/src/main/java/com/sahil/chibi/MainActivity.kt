@@ -544,10 +544,7 @@ class MainActivity : Activity() {
             }
         }
         @JavascriptInterface fun disconnectPlugin(id: String) { com.sahil.chibi.plugins.PluginManager.disconnect(this@MainActivity, id) }
-        @JavascriptInterface fun getMail(): String = Mail.json(this@MainActivity)
-        @JavascriptInterface fun setMail(addr: String, pw: String) { Mail.save(this@MainActivity, addr, pw) }
-        @JavascriptInterface fun clearMail() { Mail.clear(this@MainActivity) }
-        @JavascriptInterface fun testMail() { Thread { val r = Mail.test(this@MainActivity); js("window.onMailTest && onMailTest(" + r.first + ", " + JSONObject.quote(r.second) + ")") }.start() }
+        @JavascriptInterface fun savePluginOptions(id: String, input: String) { com.sahil.chibi.plugins.PluginManager.saveOptions(this@MainActivity.applicationContext, id, input) }
         @JavascriptInterface fun setWatchAlong(on: Boolean) { getSharedPreferences("nana_watch", MODE_PRIVATE).edit().putBoolean("on", on).apply() }
         @JavascriptInterface fun watchLink(url: String) {
             runOnUiThread {

@@ -235,7 +235,7 @@ class CompanionService : Service() {
         createChannel()
         loadChat()
         running = true
-        main.postDelayed(crewTick, 1500)
+        main.postDelayed(crewTick, 1500); Bg.start(this)
         if (Dock.enabled(this) && Settings.canDrawOverlays(this)) { dock = Dock(this, wm) { onDockAction(it) }; dock?.show() }
         if (Island.enabled(this) && Settings.canDrawOverlays(this)) { island = Island(this, wm) { onDockAction(it) }; island?.show() }
         try {
@@ -344,7 +344,7 @@ class CompanionService : Service() {
         try { unregisterReceiver(powerRx) } catch (ex: Exception) {}
         closeRadial()
         dock?.destroy(); dock = null
-        main.removeCallbacks(crewTick); try { crew?.destroy() } catch (e: Throwable) {}; crew = null
+        Bg.stop(); main.removeCallbacks(crewTick); try { crew?.destroy() } catch (e: Throwable) {}; crew = null
         island?.destroy(); island = null
         safeRemove(panel); safeRemove(bubble); safeRemove(chibi)
         chibi = null; attached = false; bubble = null; bubbleAttached = false; panelAttached = false; panelOpen = false
@@ -1381,7 +1381,6 @@ class CompanionService : Service() {
         chips.addView(chip(R.drawable.ni_search, "Search web") { fill("Search the web for ") })
         chips.addView(chip(R.drawable.ni_apps, "Open app") { fill("Open ") })
         chips.addView(chip(R.drawable.ni_battery, "Phone status") { sendUserText("What's my battery and the time?", false) })
-        if (Mail.ready(this)) chips.addView(chip(R.drawable.ni_doc, "Mail") { sendUserText("Check my inbox and tell me what is unread", false) })
         chipScroll.addView(chips)
         chipRow = chipScroll
         chipScroll.visibility = if (history.isEmpty()) View.VISIBLE else View.GONE
@@ -1481,7 +1480,6 @@ class CompanionService : Service() {
             "chat" -> { ensureChibi(); if (hidden) showChibi(); if (!panelOpen) openPanel() }
             "browser" -> { ensureChibi(); showBrowserFloat() }
             "screen" -> { ensureChibi(); if (!panelOpen) openPanel(); sendUserText("What's on my screen right now?", false) }
-            "mail" -> { ensureChibi(); if (!panelOpen) openPanel(); sendUserText("Check my inbox and tell me what is unread", false) }
             "battery" -> { ensureChibi(); if (!panelOpen) openPanel(); sendUserText("What's my battery and the time?", false) }
             "remind" -> { ensureChibi(); if (!panelOpen) openPanel(); input?.setText("Remind me in 30 minutes to "); input?.setSelection(input?.text?.length ?: 0) }
             "settings" -> startActivity(Intent(this, MainActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))

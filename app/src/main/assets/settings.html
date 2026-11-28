@@ -452,7 +452,12 @@ body.tmfs nav,body.tmfs #top,body.tmfs #dnav{visibility:hidden}
         });
         h+='<div class="btns"><button class="b" onclick="plConnect(\''+plEsc(p.id)+'\')">Connect</button></div><p class="mut">'+plEsc(p.help)+'</p>';
       } else {
-        h+='<div class="btns"><button class="b ghost" onclick="plDisc(\''+plEsc(p.id)+'\')">Disconnect</button></div>';
+        (p.options||[]).forEach(function(o){
+          var oid='plo_'+plEsc(p.id)+'_'+plEsc(o.key);
+          if(o.toggle)h+='<label class="sw"><span>'+plEsc(o.label)+'</span><input type="checkbox" id="'+oid+'"'+(o.value==='1'?' checked':'')+'></label>';
+          else h+='<label>'+plEsc(o.label)+'</label><input id="'+oid+'" type="text" value="'+plEsc(o.value)+'" placeholder="'+plEsc(o.hint)+'" autocomplete="off" autocapitalize="off" spellcheck="false">';
+        });
+        h+='<div class="btns">'+((p.options||[]).length?'<button class="b" onclick="plSaveOpts(\''+plEsc(p.id)+'\')">Save</button>':'')+'<button class="b ghost" onclick="plDisc(\''+plEsc(p.id)+'\')">Disconnect</button></div><p class="mut">'+plEsc(p.help)+'</p>';
       }
       h+='<p class="mut" id="plMsg_'+plEsc(p.id)+'"></p></div>';
     });
@@ -462,8 +467,13 @@ body.tmfs nav,body.tmfs #top,body.tmfs #dnav{visibility:hidden}
   function plConnect(id){
     var p=PLG.filter(function(x){return x.id===id;})[0];if(!p)return;
     var o={};p.fields.forEach(function(f){var e=document.getElementById('pl_'+id+'_'+f.key);o[f.key]=e?e.value:'';});
-    plMsg(id,p.fields.length&&p.fields[0].key==='token'?'Checking...':'Finish the Google sign-in in your browser, then come back.');
+    plMsg(id,'Checking...');
     try{Android.connectPlugin(id,JSON.stringify(o));}catch(x){plMsg(id,'Not available in this build.');}
+  }
+  function plSaveOpts(id){
+    var p=PLG.filter(function(x){return x.id===id;})[0];if(!p)return;
+    var o={};(p.options||[]).forEach(function(f){var e=document.getElementById('plo_'+id+'_'+f.key);o[f.key]=e?(f.toggle?(e.checked?'1':'0'):e.value):'';});
+    try{Android.savePluginOptions(id,JSON.stringify(o));plMsg(id,'Saved.');setTimeout(plLoad,300);}catch(x){plMsg(id,'Not available in this build.');}
   }
   function plDisc(id){try{Android.disconnectPlugin(id);}catch(x){}plLoad();plMsg(id,'Disconnected.');}
   window.onPluginChanged=function(id,ok,msg){plLoad();plMsg(id,msg);};
@@ -475,24 +485,6 @@ body.tmfs nav,body.tmfs #top,body.tmfs #dnav{visibility:hidden}
   window.addEventListener('load',plLoad);
   </script>
 
-  <h2>Gmail</h2>
-  <div class="card">
-    <label>Gmail address</label>
-    <input id="mailAddr" type="email" placeholder="name@gmail.com" autocomplete="off">
-    <label>App password</label>
-    <input id="mailPw" type="password" placeholder="xxxx xxxx xxxx xxxx" autocomplete="off">
-    <div class="btns"><button class="b" onclick="mailSave()">Save</button><button class="b ghost" onclick="mailTest()">Test</button><button class="b ghost" onclick="mailClear()">Remove</button></div>
-    <p class="mut" id="mailMsg"></p>
-    <p class="mut">Make it in Google Account > Security > 2-Step Verification > App passwords. It stays on this phone. Nana reads when asked and every send needs your Allow.</p>
-    <script>
-    function mailLoad(){try{var s=JSON.parse(Android.getMail());document.getElementById('mailAddr').value=s.addr||'';document.getElementById('mailPw').placeholder=s.set?'Saved (type to replace)':'xxxx xxxx xxxx xxxx';}catch(x){}}
-    function mailSave(){try{Android.setMail(document.getElementById('mailAddr').value,document.getElementById('mailPw').value);document.getElementById('mailPw').value='';mailLoad();document.getElementById('mailMsg').textContent='Saved.';}catch(x){document.getElementById('mailMsg').textContent='Not available in this build.';}}
-    function mailTest(){mailSave();document.getElementById('mailMsg').textContent='Testing...';try{Android.testMail();}catch(x){}}
-    function mailClear(){try{Android.clearMail();document.getElementById('mailAddr').value='';mailLoad();document.getElementById('mailMsg').textContent='Removed.';}catch(x){}}
-    window.onMailTest=function(ok,m){document.getElementById('mailMsg').textContent=m;};
-    window.addEventListener('load',mailLoad);
-    </script>
-  </div>
 
   <h2>App connections</h2>
   <div class="card">
@@ -757,7 +749,6 @@ body.tmfs nav,body.tmfs #top,body.tmfs #dnav{visibility:hidden}
     <div id="wgPrev"><div class="t">Nana</div><div class="l">Good evening  &middot;  2 unread</div><div class="l">6:30 PM  drink water</div><span class="d"></span></div>
     <div class="setrow"><span>Shape</span><select id="wgShape" onchange="wgSave()" style="width:auto;padding:8px 10px"><option value="round">Round</option><option value="soft">Soft</option><option value="pill">Pill</option><option value="leaf">Leaf</option><option value="square">Square</option></select></div>
     <div class="setrow"><span>Colour</span><select id="wgStyle" onchange="wgSave()" style="width:auto;padding:8px 10px"><option value="dark">Dark</option><option value="black">Black</option><option value="light">Light</option><option value="accent">Accent</option></select></div>
-    <label class="sw"><span>Unread mail<small>needs the Gmail card</small></span><input type="checkbox" id="wgMail" onchange="wgSave()"></label>
     <div class="btns"><button class="b" onclick="wgPin()">Add to home screen</button></div>
     <p class="mut" id="wgMsg"></p>
     <p class="mut">Buttons: chat, browser, Nana. Tap the text to refresh. Resize it on the home screen.</p>
@@ -765,8 +756,8 @@ body.tmfs nav,body.tmfs #top,body.tmfs #dnav{visibility:hidden}
     function wgPrev(){var p=document.getElementById('wgPrev');if(!p)return;var sh=document.getElementById('wgShape').value,st=document.getElementById('wgStyle').value;
       var R={round:'26px',soft:'34px',pill:'48px',leaf:'30px 6px 30px 6px',square:'8px'};var B={dark:['#121316','#f2f3f5'],black:['#000','#f2f3f5'],light:['#f4f5f8','#15171b'],accent:['var(--ac)','var(--onac)']};
       p.style.borderRadius=R[sh]||R.round;p.style.background=(B[st]||B.dark)[0];p.style.color=(B[st]||B.dark)[1];}
-    function wgLoad(){try{var s=JSON.parse(Android.getWidgetCfg());document.getElementById('wgShape').value=s.shape;document.getElementById('wgStyle').value=s.style;document.getElementById('wgMail').checked=!!s.mail;}catch(x){}wgPrev();}
-    function wgSave(){try{Android.setWidgetCfg(document.getElementById('wgShape').value,document.getElementById('wgStyle').value,document.getElementById('wgMail').checked);}catch(x){}wgPrev();}
+    function wgLoad(){try{var s=JSON.parse(Android.getWidgetCfg());document.getElementById('wgShape').value=s.shape;document.getElementById('wgStyle').value=s.style;}catch(x){}wgPrev();}
+    function wgSave(){try{Android.setWidgetCfg(document.getElementById('wgShape').value,document.getElementById('wgStyle').value,false);}catch(x){}wgPrev();}
     function wgPin(){var m='Not available in this build.';try{m=Android.pinWidget();}catch(x){}document.getElementById('wgMsg').textContent=m;}
     window.addEventListener('load',function(){wgLoad();setTimeout(wgLoad,500);});
     </script>
