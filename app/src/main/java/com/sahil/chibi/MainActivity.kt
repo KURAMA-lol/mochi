@@ -343,6 +343,7 @@ class MainActivity : Activity() {
     override fun onResume() {
         super.onResume()
         BgService.ensure(applicationContext)
+        Thread { try { com.sahil.chibi.plugins.BrainPlugin.syncProviders(applicationContext, false) } catch (e: Exception) {} }.start()
         if (bloub != null) {
             ui.removeCallbacks(bloubTick); ui.post(bloubTick)
             bloub?.evaluateJavascript("Bloub.resume()", null)
@@ -547,6 +548,11 @@ class MainActivity : Activity() {
         }
         @JavascriptInterface fun disconnectPlugin(id: String) { com.sahil.chibi.plugins.PluginManager.disconnect(this@MainActivity, id) }
         @JavascriptInterface fun savePluginOptions(id: String, input: String) { com.sahil.chibi.plugins.PluginManager.saveOptions(this@MainActivity.applicationContext, id, input); BgService.ensure(this@MainActivity.applicationContext) }
+        @JavascriptInterface fun openBrainDashboard(): String {
+            val u = com.sahil.chibi.plugins.BrainPlugin.dashboardUrl(this@MainActivity)
+            if (u.isEmpty()) return "Connect the Brain server first."
+            return try { startActivity(android.content.Intent(android.content.Intent.ACTION_VIEW, android.net.Uri.parse(u)).addFlags(android.content.Intent.FLAG_ACTIVITY_NEW_TASK)); "" } catch (e: Exception) { "No browser found." }
+        }
         @JavascriptInterface fun setWatchAlong(on: Boolean) { getSharedPreferences("nana_watch", MODE_PRIVATE).edit().putBoolean("on", on).apply() }
         @JavascriptInterface fun watchLink(url: String) {
             runOnUiThread {

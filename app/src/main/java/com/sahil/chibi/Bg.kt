@@ -203,7 +203,7 @@ object Bg {
                     SecureStore.setMeta(c, "brain_agent", if (j.optBoolean("agent")) "1" else "0")
                     SecureStore.setMeta(c, "brain_tg", if (j.optBoolean("telegram")) "1" else "0")
                     // The server has its own brain: it answers Telegram and runs tasks itself, the phone only shares Nana's persona.
-                    if (j.optBoolean("agent")) { syncPersona(c); continue }
+                    if (j.optBoolean("agent")) { syncPersona(c); BrainPlugin.syncProviders(c, false); continue }
                 }
                 if (!BrainPlugin.runTasks(c)) continue
                 val r = BrainPlugin.call(c, "GET", "/v1/tasks/due")

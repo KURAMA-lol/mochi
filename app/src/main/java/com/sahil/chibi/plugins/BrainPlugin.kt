@@ -3,7 +3,9 @@ package com.sahil.chibi.plugins
 import android.content.Context
 import android.net.Uri
 import com.sahil.chibi.BgTime
+import com.sahil.chibi.ConfigStore
 import com.sahil.chibi.ParamSpec
+import org.json.JSONArray
 import org.json.JSONObject
 import java.text.SimpleDateFormat
 import java.util.Date
@@ -23,10 +25,51 @@ object BrainPlugin : Plugin {
         PluginField("token", "Server token", "the BRAIN_TOKEN you set", secret = true)
     )
     override val help = "Run server/brain_server.py from the repo on your server (steps in server/README.md), set BRAIN_TOKEN there, then paste the address and the same token here."
-    override val options = listOf(PluginField("run_tasks", "Run tasks the server schedules", toggle = true))
+    override val options = listOf(
+        PluginField("run_tasks", "Run tasks the server schedules (only if the server has no brain of its own)", toggle = true),
+        PluginField("share_providers", "Share my AI providers with the server (sent over the network, read the server README first)", toggle = true)
+    )
 
-    override fun optionValues(ctx: Context) = mapOf("run_tasks" to (if (runTasks(ctx)) "1" else "0"))
-    override fun saveOptions(ctx: Context, input: Map<String, String>) { SecureStore.setMeta(ctx, "brain_run", if (input["run_tasks"] == "1") "1" else "0") }
+    override fun optionValues(ctx: Context) = mapOf("run_tasks" to (if (runTasks(ctx)) "1" else "0"), "share_providers" to (if (sharing(ctx)) "1" else "0"))
+
+    override fun saveOptions(ctx: Context, input: Map<String, String>) {
+        SecureStore.setMeta(ctx, "brain_run", if (input["run_tasks"] == "1") "1" else "0")
+        val share = input["share_providers"] == "1"
+        SecureStore.setMeta(ctx, "brain_share", if (share) "1" else "0")
+        if (!isConnected(ctx)) return
+        val app = ctx.applicationContext
+        Thread {
+            if (share) syncProviders(app, true)
+            else { call(app, "DELETE", "/v1/providers"); SecureStore.setMeta(app, "brain_prov_hash", "") }
+        }.start()
+    }
+
+    fun sharing(c: Context) = SecureStore.meta(c, "brain_share") == "1"
+
+    private fun providersJson(c: Context): String {
+        val arr = JSONArray()
+        for (p in ConfigStore.load(c).providers) {
+            if (!p.enabled || p.type !in listOf("openai", "anthropic", "gemini")) continue
+            arr.put(JSONObject().put("name", p.name).put("type", p.type).put("baseUrl", p.baseUrl).put("apiKey", p.apiKey).put("model", p.model)
+                .put("priority", p.priority).put("tags", p.tags).put("timeoutSec", p.timeoutSec).put("maxTokens", p.maxTokens)
+                .put("temperature", p.temperature).put("enabled", true))
+        }
+        return JSONObject().put("providers", arr).toString()
+    }
+
+    /** Sends the app's AI providers to the server when sharing is on. Without force it only sends when they changed. */
+    fun syncProviders(c: Context, force: Boolean): Boolean {
+        if (!isConnected(c) || !sharing(c)) return false
+        val body = providersJson(c)
+        val h = body.hashCode().toString()
+        if (!force && SecureStore.meta(c, "brain_prov_hash") == h) return true
+        val r = call(c, "PUT", "/v1/providers", body)
+        if (r.ok) SecureStore.setMeta(c, "brain_prov_hash", h)
+        return r.ok
+    }
+
+    /** Address of the web dashboard. The token is in the part after # so it is not sent to the server in the request. */
+    fun dashboardUrl(c: Context): String = if (!isConnected(c)) "" else base(c) + "/#t=" + Uri.encode(tok(c))
 
     private fun base(c: Context) = SecureStore.meta(c, "brain_url")
     private fun tok(c: Context) = SecureStore.get(c, "brain_token")

@@ -457,7 +457,7 @@ body.tmfs nav,body.tmfs #top,body.tmfs #dnav{visibility:hidden}
           if(o.toggle)h+='<label class="sw"><span>'+plEsc(o.label)+'</span><input type="checkbox" id="'+oid+'"'+(o.value==='1'?' checked':'')+'></label>';
           else h+='<label>'+plEsc(o.label)+'</label><input id="'+oid+'" type="text" value="'+plEsc(o.value)+'" placeholder="'+plEsc(o.hint)+'" autocomplete="off" autocapitalize="off" spellcheck="false">';
         });
-        h+='<div class="btns">'+((p.options||[]).length?'<button class="b" onclick="plSaveOpts(\''+plEsc(p.id)+'\')">Save</button>':'')+'<button class="b ghost" onclick="plDisc(\''+plEsc(p.id)+'\')">Disconnect</button></div><p class="mut">'+plEsc(p.help)+'</p>';
+        h+='<div class="btns">'+((p.options||[]).length?'<button class="b" onclick="plSaveOpts(\''+plEsc(p.id)+'\')">Save</button>':'')+'<button class="b ghost" onclick="plDisc(\''+plEsc(p.id)+'\')">Disconnect</button></div>'+(p.id==='brain'?'<div class="btns"><button class="b" onclick="plDash(\'brain\')">Open dashboard</button></div>':'')+'<p class="mut">'+plEsc(p.help)+'</p>';
       }
       h+='<p class="mut" id="plMsg_'+plEsc(p.id)+'"></p></div>';
     });
@@ -470,6 +470,7 @@ body.tmfs nav,body.tmfs #top,body.tmfs #dnav{visibility:hidden}
     plMsg(id,'Checking...');
     try{Android.connectPlugin(id,JSON.stringify(o));}catch(x){plMsg(id,'Not available in this build.');}
   }
+  function plDash(id){var m='';try{m=Android.openBrainDashboard();}catch(x){m='Not available in this build.';}if(m)plMsg(id,m);}
   function plSaveOpts(id){
     var p=PLG.filter(function(x){return x.id===id;})[0];if(!p)return;
     var o={};(p.options||[]).forEach(function(f){var e=document.getElementById('plo_'+id+'_'+f.key);o[f.key]=e?(f.toggle?(e.checked?'1':'0'):e.value):'';});

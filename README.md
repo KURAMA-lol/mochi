@@ -33,7 +33,7 @@ Sending to yourself never asks for Allow. Nana only replies to you or to a task 
 Say "every morning at 8 send me the news on Telegram" or "in 30 minutes check my battery". Tasks on the phone run while Nana's background service is on (it starts at boot, and its small notification shows while it is needed). Results go to Telegram if connected, otherwise a notification. "List my tasks" and "cancel task x" work too.
 
 ### Brain server (Nana on a server)
-`server/` holds a small Python server. With only `BRAIN_TOKEN` it stores notes and tasks. With an LLM key it becomes Nana's full brain: it answers Telegram by itself, runs tasks, writes code and files in a workspace, and uses your apps through Composio, all while your phone is off. Actions ask you with Allow/Deny buttons unless you switch autonomy on for a set time. Setup for Altare is in `server/README.md`.
+The server lives in its own repo: github.com/KURAMA-lol/nana-brain. Connect that repo to Altare, set the environment variables from its README, then enter the address and token in the Brain card. With "Share my AI providers" on, the server uses the same providers as this app. With a provider it answers Telegram by itself, runs tasks, writes code and files, uses your apps through Composio, and has a web dashboard (the card has an "Open dashboard" button), all while your phone is off. Actions ask you with Allow/Deny unless you switch autonomy on for a set time.
 
 ## Credits
 Characters: LivLiv (livliv.ai). Nana is used under the LivLiv Featured Characters License (personal, non-commercial). The CI build downloads her and LivLiv Player (Apache-2.0) from github.com/livliv-dev/player; they are not stored in this repo.
