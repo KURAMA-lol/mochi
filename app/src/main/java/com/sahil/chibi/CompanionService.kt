@@ -344,7 +344,7 @@ class CompanionService : Service() {
         try { unregisterReceiver(powerRx) } catch (ex: Exception) {}
         closeRadial()
         dock?.destroy(); dock = null
-        Bg.stop(); main.removeCallbacks(crewTick); try { crew?.destroy() } catch (e: Throwable) {}; crew = null
+        main.removeCallbacks(crewTick); try { crew?.destroy() } catch (e: Throwable) {}; crew = null
         island?.destroy(); island = null
         safeRemove(panel); safeRemove(bubble); safeRemove(chibi)
         chibi = null; attached = false; bubble = null; bubbleAttached = false; panelAttached = false; panelOpen = false

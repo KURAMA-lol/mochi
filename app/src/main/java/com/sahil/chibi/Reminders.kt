@@ -173,7 +173,7 @@ object Reminders {
 
 class ReminderReceiver : BroadcastReceiver() {
     override fun onReceive(c: Context, i: Intent) {
-        if (i.action == Intent.ACTION_BOOT_COMPLETED) { Reminders.rescheduleAll(c); return }
+        if (i.action == Intent.ACTION_BOOT_COMPLETED) { Reminders.rescheduleAll(c); BgService.ensure(c); return }
         Reminders.fire(c, i.getLongExtra("id", 0L), i.getStringExtra("text") ?: "Reminder")
     }
 }

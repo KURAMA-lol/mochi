@@ -85,6 +85,8 @@ object Agent {
     fun stop() { synchronized(this) { gen++; active = false; curRequest = "" } }
     fun requestText(): String = curRequest
     fun busy(): Boolean = active
+    /** Extra system text for one run (for example which channel the message came from). Set by Bg, cleared after. */
+    @Volatile var extraSystem = ""
     /** Live progress hook for the timeline UI: kinds think | tool | ok | fail | check. */
     @Volatile var onEvent: ((String, String) -> Unit)? = null
     private fun ev(k: String, t: String = "") { try { onEvent?.invoke(k, t) } catch (e: Throwable) {} }
@@ -234,7 +236,7 @@ How to work:
 
     fun run(ctx: Context, conf: AppConfig, history: List<Msg>, voice: Boolean, onStep: (String) -> Unit): Router.Result {
         ensureRegistered()
-        val base = Persona.system(conf) + Memory.block(ctx, conf.persona.userName, history.lastOrNull { it.role == "user" }?.content ?: "")
+        val base = Persona.system(conf) + Memory.block(ctx, conf.persona.userName, history.lastOrNull { it.role == "user" }?.content ?: "") + extraSystem
         if (!enabled(ctx)) return chatRetry(conf, base, history, voice)
         // Quick path: plain chat does not need the big tool manual, skills list or a tool loop. That prompt is what makes slow
         // providers crawl. If the model finds it does need a tool, it says NEEDTOOLS and the full agent below takes over.

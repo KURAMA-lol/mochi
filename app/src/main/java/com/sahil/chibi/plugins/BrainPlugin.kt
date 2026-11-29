@@ -54,9 +54,12 @@ object BrainPlugin : Plugin {
             try {
                 val r = Http.call("GET", "$u/v1/ping", mapOf("Authorization" to "Bearer $t"))
                 if (r.ok && r.json().optBoolean("ok")) {
+                    val pj = r.json()
                     SecureStore.setMeta(ctx, "brain_url", u)
                     SecureStore.put(ctx, "brain_token", t)
-                    done(true, "Connected to the brain server.")
+                    SecureStore.setMeta(ctx, "brain_agent", if (pj.optBoolean("agent")) "1" else "0")
+                    SecureStore.setMeta(ctx, "brain_tg", if (pj.optBoolean("telegram")) "1" else "0")
+                    done(true, if (pj.optBoolean("agent")) "Connected. The server has its own Nana brain: it answers Telegram and runs tasks itself, even when this phone is off." else "Connected to the brain server (notes and tasks only).")
                 } else done(false, if (r.code == 401) "The server refused this token." else "That address did not answer like a brain server (" + r.code + ").")
             } catch (e: Exception) { done(false, "Could not reach the server. Check the address and port, and that it is running.") }
         }.start()
@@ -64,6 +67,8 @@ object BrainPlugin : Plugin {
 
     override fun disconnect(ctx: Context) {
         SecureStore.setMeta(ctx, "brain_url", "")
+        SecureStore.setMeta(ctx, "brain_agent", "0")
+        SecureStore.setMeta(ctx, "brain_tg", "0")
         SecureStore.remove(ctx, "brain_token")
     }
 

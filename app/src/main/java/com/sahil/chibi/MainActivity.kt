@@ -342,6 +342,7 @@ class MainActivity : Activity() {
 
     override fun onResume() {
         super.onResume()
+        BgService.ensure(applicationContext)
         if (bloub != null) {
             ui.removeCallbacks(bloubTick); ui.post(bloubTick)
             bloub?.evaluateJavascript("Bloub.resume()", null)
@@ -540,11 +541,12 @@ class MainActivity : Activity() {
         @JavascriptInterface fun getPlugins(): String = com.sahil.chibi.plugins.PluginManager.json(this@MainActivity)
         @JavascriptInterface fun connectPlugin(id: String, input: String) {
             com.sahil.chibi.plugins.PluginManager.connect(this@MainActivity.applicationContext, id, input) { ok, msg ->
+                if (ok) BgService.ensure(this@MainActivity.applicationContext)
                 js("window.onPluginChanged && onPluginChanged(" + JSONObject.quote(id) + ", " + ok + ", " + JSONObject.quote(msg) + ")")
             }
         }
         @JavascriptInterface fun disconnectPlugin(id: String) { com.sahil.chibi.plugins.PluginManager.disconnect(this@MainActivity, id) }
-        @JavascriptInterface fun savePluginOptions(id: String, input: String) { com.sahil.chibi.plugins.PluginManager.saveOptions(this@MainActivity.applicationContext, id, input) }
+        @JavascriptInterface fun savePluginOptions(id: String, input: String) { com.sahil.chibi.plugins.PluginManager.saveOptions(this@MainActivity.applicationContext, id, input); BgService.ensure(this@MainActivity.applicationContext) }
         @JavascriptInterface fun setWatchAlong(on: Boolean) { getSharedPreferences("nana_watch", MODE_PRIVATE).edit().putBoolean("on", on).apply() }
         @JavascriptInterface fun watchLink(url: String) {
             runOnUiThread {

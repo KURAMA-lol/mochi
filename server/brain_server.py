@@ -3,6 +3,7 @@
 
 Python 3.8+, standard library only. Run:  BRAIN_TOKEN=some-long-secret python3 brain_server.py
 Env: BRAIN_TOKEN (required), PORT (default 8080), HOST (default 0.0.0.0), DATA_FILE (default brain.json)
+Agent (optional, see server/README.md): LLM_API_KEY + LLM_MODEL turn Nana's brain on; TELEGRAM_BOT_TOKEN, COMPOSIO_API_KEY add Telegram and apps.
 
 Every request needs the header  Authorization: Bearer <BRAIN_TOKEN>.
   GET    /v1/ping
@@ -35,7 +36,8 @@ MAX_KEY = 200
 DAY = 86_400_000
 
 lock = threading.Lock()
-db = {"kv": {}, "tasks": {}, "history": []}
+db = {"kv": {}, "tasks": {}, "history": [], "meta": {}}
+AGENT = None
 
 
 def now_ms():
@@ -47,7 +49,7 @@ def load():
     try:
         with open(DATA_FILE, "r", encoding="utf-8") as f:
             d = json.load(f)
-        db = {"kv": d.get("kv", {}), "tasks": d.get("tasks", {}), "history": d.get("history", [])}
+        db = {"kv": d.get("kv", {}), "tasks": d.get("tasks", {}), "history": d.get("history", []), "meta": d.get("meta", {})}
     except FileNotFoundError:
         pass
     except Exception as e:
@@ -111,7 +113,7 @@ class H(BaseHTTPRequestHandler):
             return
         parts, q, path = self.route()
         if parts == ["v1", "ping"]:
-            return self.send(200, {"ok": True, "name": "nana-brain", "time": now_ms()})
+            return self.send(200, {"ok": True, "name": "nana-brain", "time": now_ms(), "agent": AGENT is not None, "telegram": bool(AGENT and AGENT.telegram_on)})
         if parts == ["v1", "kv"]:
             prefix = (q.get("prefix") or [""])[0]
             with lock:
@@ -128,6 +130,8 @@ class H(BaseHTTPRequestHandler):
             with lock:
                 return self.send(200, {"items": sorted(db["tasks"].values(), key=lambda t: t["at"])})
         if parts == ["v1", "tasks", "due"]:
+            if AGENT is not None:
+                return self.send(200, {"items": []})
             t0 = now_ms()
             out = []
             with lock:
@@ -220,10 +224,16 @@ class H(BaseHTTPRequestHandler):
 
 
 def main():
+    global AGENT
     if not TOKEN or len(TOKEN) < 12:
         print("Set BRAIN_TOKEN to a long secret (at least 12 characters).", file=sys.stderr)
         sys.exit(1)
     load()
+    try:
+        import nana_agent
+        AGENT = nana_agent.start(sys.modules[__name__])
+    except Exception as e:
+        print("agent failed to start:", e, file=sys.stderr)
     port = int(os.environ.get("PORT", "8080"))
     srv = ThreadingHTTPServer((os.environ.get("HOST", "0.0.0.0"), port), H)
     print("Nana brain listening on port", port, file=sys.stderr)

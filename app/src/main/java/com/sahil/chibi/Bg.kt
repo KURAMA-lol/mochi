@@ -63,6 +63,13 @@ object Bg {
 
     fun stop() { synchronized(this) { gen++; started = false } }
 
+    /** True while something needs the background loops: Telegram auto-reply, brain tasks, or tasks scheduled here. */
+    fun wanted(c: Context): Boolean {
+        val tg = TelegramPlugin.isConnected(c) && TelegramPlugin.autoOn(c) && SecureStore.meta(c, "brain_tg") != "1"
+        val br = BrainPlugin.isConnected(c) && BrainPlugin.runTasks(c)
+        return tg || br || listTasks(c).isNotEmpty()
+    }
+
     private fun alive(my: Int) = started && gen == my
     private fun sleep(ms: Long) { try { Thread.sleep(ms) } catch (e: InterruptedException) {} }
 
@@ -119,19 +126,20 @@ object Bg {
 
     // ---- running Nana ----
     /** Runs one prompt through the normal agent. Waits while the user is in a chat. Returns null on failure. */
-    fun runPrompt(app: Context, history: List<Msg>): String? {
+    fun runPrompt(app: Context, history: List<Msg>, extra: String = ""): String? {
         synchronized(runLock) {
             val t0 = System.currentTimeMillis()
             while (Agent.busy() && System.currentTimeMillis() - t0 < 120000) sleep(1000)
             if (Agent.busy()) { lastError = "Nana was busy"; return null }
             return try {
+                Agent.extraSystem = if (extra.isEmpty()) "" else "\n\n" + extra
                 val res = Agent.run(app, ConfigStore.load(app), history, false) { _ -> }
                 lastError = ""
                 res.text.trim().replace(Regex("""^\[[a-zA-Z_ ]{1,20}\]\s*"""), "").ifEmpty { "(no answer)" }
             } catch (e: Exception) {
                 lastError = e.message ?: e.javaClass.simpleName
                 null
-            }
+            } finally { Agent.extraSystem = "" }
         }
     }
 
@@ -159,6 +167,7 @@ object Bg {
 
     private fun loopTasks(c: Context, my: Int) {
         while (alive(my)) {
+            if (!wanted(c)) { try { c.stopService(Intent(c, BgService::class.java)) } catch (e: Exception) {}; stop(); return }
             try {
                 val t = nextDue(c)
                 if (t != null) {
@@ -174,11 +183,29 @@ object Bg {
     }
 
     // ---- Brain server tasks ----
+    private fun syncPersona(c: Context) {
+        val persona = Persona.system(ConfigStore.load(c))
+        val h = persona.hashCode().toString()
+        if (SecureStore.meta(c, "brain_persona") == h) return
+        val r = BrainPlugin.call(c, "PUT", "/v1/kv/persona", JSONObject().put("value", persona.take(20000)).toString())
+        if (r.ok) SecureStore.setMeta(c, "brain_persona", h)
+    }
+
     private fun loopBrain(c: Context, my: Int) {
         while (alive(my)) {
             sleep(60000)
             try {
-                if (!alive(my) || !BrainPlugin.isConnected(c) || !BrainPlugin.runTasks(c)) continue
+                if (!alive(my)) break
+                if (!BrainPlugin.isConnected(c)) { SecureStore.setMeta(c, "brain_tg", "0"); SecureStore.setMeta(c, "brain_agent", "0"); continue }
+                val p = BrainPlugin.call(c, "GET", "/v1/ping")
+                if (p.ok) {
+                    val j = p.json()
+                    SecureStore.setMeta(c, "brain_agent", if (j.optBoolean("agent")) "1" else "0")
+                    SecureStore.setMeta(c, "brain_tg", if (j.optBoolean("telegram")) "1" else "0")
+                    // The server has its own brain: it answers Telegram and runs tasks itself, the phone only shares Nana's persona.
+                    if (j.optBoolean("agent")) { syncPersona(c); continue }
+                }
+                if (!BrainPlugin.runTasks(c)) continue
                 val r = BrainPlugin.call(c, "GET", "/v1/tasks/due")
                 if (!r.ok) continue
                 val items = r.json().optJSONArray("items") ?: continue
@@ -200,7 +227,7 @@ object Bg {
         var errs = 0
         while (alive(my)) {
             try {
-                if (!TelegramPlugin.isConnected(c) || !TelegramPlugin.autoOn(c)) { sleep(5000); continue }
+                if (!TelegramPlugin.isConnected(c) || !TelegramPlugin.autoOn(c) || SecureStore.meta(c, "brain_tg") == "1") { sleep(5000); continue }
                 val tok = TelegramPlugin.tokenFor(c)
                 val off = SecureStore.meta(c, "tg_offset").toLongOrNull() ?: 0L
                 val r = Http.call("GET", "https://api.telegram.org/bot$tok/getUpdates?timeout=20&allowed_updates=" + Http.enc("[\"message\"]") + (if (off > 0) "&offset=$off" else ""))
@@ -234,9 +261,7 @@ object Bg {
     private fun handle(c: Context, chat: String, text: String) {
         TelegramPlugin.typing(c, chat)
         val hist = synchronized(history) { history.add(Msg("user", text)); while (history.size > 10) history.removeAt(0); ArrayList(history) }
-        val sent = ArrayList(hist)
-        sent[sent.size - 1] = Msg("user", text + "\n\n(This message came from the user on Telegram. Reply short and plain, no markdown. Do not ask for approval on Telegram: if something needs it, say to do it in the app.)")
-        val ans = runPrompt(c, sent)
+        val ans = runPrompt(c, hist, "CHANNEL: the user wrote this on Telegram. Reply short and plain, no markdown. Nothing on Telegram can ask for approval: if something needs it, say to do it in the app.")
         val out = ans ?: "Nana could not answer: " + lastError
         if (ans != null) synchronized(history) { history.add(Msg("assistant", ans)); while (history.size > 10) history.removeAt(0) }
         TelegramPlugin.send(c, chat, out)
@@ -268,6 +293,7 @@ object BgTools {
             var how = a.optString("deliver").ifEmpty { if (tgOk) "telegram" else "notify" }
             if (how == "telegram" && !tgOk) how = "notify"
             val id = Bg.addTask(c, p, at, a.optString("repeat"), how)
+            BgService.ensure(c)
             if (id.isEmpty()) "Error: too many tasks already." else "Scheduled (id $id) for " + fmt(at) + ", result by $how. Nana has to be running on the phone."
         })
         ToolRegistry.register(ToolDef("task_list", "List the background tasks scheduled on this phone.", emptyList(), false, true, false, false) { c, _ ->

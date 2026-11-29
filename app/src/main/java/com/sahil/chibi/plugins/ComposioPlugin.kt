@@ -69,7 +69,7 @@ object ComposioPlugin : Plugin {
             val sb = StringBuilder()
             for (i in 0 until items.length()) {
                 val o = items.getJSONObject(i)
-                sb.append(o.optJSONObject("toolkit")?.optString("slug").orEmpty()).append(" ").append(o.optString("status")).append('\n')
+                sb.append(o.optJSONObject("toolkit")?.optString("slug").orEmpty()).append(" ").append(o.optString("status")).append(" | account ").append(o.optString("id")).append('\n')
             }
             sb.toString().trimEnd()
         },
@@ -97,6 +97,43 @@ object ComposioPlugin : Plugin {
             if (!url.startsWith("https://")) return@PluginTool "Could not start the sign-in: no link came back."
             try { c.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(url)).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)) } catch (e: Exception) { return@PluginTool "Could not open the browser. Link: $url" }
             "Opened the $slug sign-in page in the browser. Tell the user to finish it there and come back, then check with composio_apps."
+        },
+        PluginTool(
+            "composio_find",
+            "Search Composio for apps that can be connected (for example query mail, calendar, crm). Returns app names (slugs) to use with composio_connect.",
+            listOf(ParamSpec("query", "string", true)), readOnly = true
+        ) { c, a ->
+            val r = call(c, "GET", "$BASE/toolkits?limit=15&search=" + Http.enc(a.optString("query").trim()))
+            if (!r.ok) return@PluginTool "Could not search: " + bad(r)
+            val items = r.json().optJSONArray("items")
+            if (items == null || items.length() == 0) return@PluginTool "No apps found for that."
+            val sb = StringBuilder()
+            for (i in 0 until items.length()) {
+                val o = items.getJSONObject(i)
+                val d = o.optJSONObject("meta")?.optString("description").orEmpty().ifEmpty { o.optString("name") }
+                sb.append(o.optString("slug")).append(" - ").append(d.replace("\n", " ").take(80)).append('\n')
+            }
+            sb.toString().trimEnd()
+        },
+        PluginTool(
+            "composio_disconnect",
+            "Disconnect an app from Composio (toolkit like gmail, github). Only when the user asked. The user taps Allow.",
+            listOf(ParamSpec("toolkit", "string", true)), readOnly = false,
+            ask = { a -> "Disconnect " + a.optString("toolkit") + " from Composio" }
+        ) { c, a ->
+            val slug = toolkit(a.optString("toolkit"))
+            if (!SLUG.matches(slug)) return@PluginTool "Error: give the app name, like gmail."
+            val l = call(c, "GET", "$BASE/connected_accounts?limit=50&user_ids=" + Http.enc(uid(c)))
+            if (!l.ok) return@PluginTool "Could not read connected apps: " + bad(l)
+            val items = l.json().optJSONArray("items")
+            var id = ""
+            if (items != null) for (i in 0 until items.length()) {
+                val o = items.getJSONObject(i)
+                if (o.optJSONObject("toolkit")?.optString("slug") == slug) { id = o.optString("id"); break }
+            }
+            if (id.isEmpty()) return@PluginTool "No connected $slug account found."
+            val d = call(c, "DELETE", "$BASE/connected_accounts/" + Http.enc(id))
+            if (d.ok) "Disconnected $slug." else "Could not disconnect: " + bad(d)
         },
         PluginTool(
             "composio_tools",

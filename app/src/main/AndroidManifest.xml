@@ -158,6 +158,15 @@
         </service>
 
         <service
+            android:name=".BgService"
+            android:exported="false"
+            android:foregroundServiceType="specialUse">
+            <property
+                android:name="android.app.PROPERTY_SPECIAL_USE_FGS_SUBTYPE"
+                android:value="background_telegram_and_tasks" />
+        </service>
+
+        <service
             android:name=".NanaNotifs"
             android:exported="true"
             android:label="Nana notifications"
