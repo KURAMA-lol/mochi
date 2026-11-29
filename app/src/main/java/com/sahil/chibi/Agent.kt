@@ -120,6 +120,8 @@ object Agent {
                 val lab = args.optString("text").ifEmpty { if (id >= 0) AgentBrowser.labelOf(id) else "" }
                 if (labelRisk(lab)) "Click '" + lab.take(40) + "' on the web page" else null
             }
+            "nfile_write" -> NanaFiles.overwriteAsk(ctx, args)
+            "nfile_manage" -> NanaFiles.manageAsk(ctx, args)
             else -> null
         }
         if (r != null && r in approved) return null
@@ -234,9 +236,28 @@ How to work:
         }
     }
 
+    // Some providers answer a prompt they find too busy with "there is no pending request". That is never a real answer to a chat message,
+    // so catch it: if no tool ran, ask again in plain mode, and if that still fails, answer as plain chat.
+    private val META_BLANK = Regex("""(no|nothing|not any)\b[^.\n]{0,50}\b(pending|user request|request is present|to execute|to continue|to act on|incomplete)""", RegexOption.IGNORE_CASE)
+    @Volatile private var ranAny = false
+
+    /** Tells her where she is talking. Background channels (Telegram) set extraSystem themselves, so this is only for the in-app chat. */
+    private fun where(): String = if (extraSystem.isNotEmpty()) "" else
+        "\n\nWHERE YOU ARE: the Nana chat window on the user's phone. You can show a file or picture here and send it on Telegram with nfile_send, keep and organise files with the nfile_ tools, and use the phone and browser tools. Adapt to whatever the user is doing: look at the screen, work out what is possible there and do only what was asked."
+
     fun run(ctx: Context, conf: AppConfig, history: List<Msg>, voice: Boolean, onStep: (String) -> Unit): Router.Result {
+        ranAny = false
+        val r = runInner(ctx, conf, history, voice, onStep, false)
+        if (ranAny || !META_BLANK.containsMatchIn(r.text)) return r
+        val r2 = runInner(ctx, conf, history, voice, onStep, true)
+        if (ranAny || !META_BLANK.containsMatchIn(r2.text)) return r2
+        val base = Persona.system(conf) + Memory.block(ctx, conf.persona.userName, history.lastOrNull { it.role == "user" }?.content ?: "") + extraSystem + where()
+        return chatRetry(conf, base, history.takeLast(10).dropWhile { it.role != "user" }, voice)
+    }
+
+    private fun runInner(ctx: Context, conf: AppConfig, history: List<Msg>, voice: Boolean, onStep: (String) -> Unit, plainMode: Boolean): Router.Result {
         ensureRegistered()
-        val base = Persona.system(conf) + Memory.block(ctx, conf.persona.userName, history.lastOrNull { it.role == "user" }?.content ?: "") + extraSystem
+        val base = Persona.system(conf) + Memory.block(ctx, conf.persona.userName, history.lastOrNull { it.role == "user" }?.content ?: "") + extraSystem + where()
         if (!enabled(ctx)) return chatRetry(conf, base, history, voice)
         // Quick path: plain chat does not need the big tool manual, skills list or a tool loop. That prompt is what makes slow
         // providers crawl. If the model finds it does need a tool, it says NEEDTOOLS and the full agent below takes over.
@@ -257,7 +278,7 @@ How to work:
         val request = if (hLast >= 0) history[hLast].content.substringBefore(Attach.MARK) else ""
         val prevTask = lastTask(ctx)
         val resume = prevTask.isNotEmpty() && RESUME.containsMatchIn(request) && request.trim().split(Regex("\\s+")).size <= 8
-        val actionish = resume || (hLast >= 0 && ACTION_WORDS.containsMatchIn(request))
+        val actionish = !plainMode && (resume || (hLast >= 0 && ACTION_WORDS.containsMatchIn(request)))
         val msgs = ArrayList<Msg>()
         if (actionish) {
             // old chatter in the history teaches the model to just comment, so keep only the latest turns plus a worked example
@@ -274,7 +295,7 @@ How to work:
         val lastIdx = msgs.indexOfLast { it.role == "user" }
         if (actionish && lastIdx >= 0) {
             msgs[lastIdx] = Msg("user", msgs[lastIdx].content +
-                "\n\n(System note: if this needs the phone or the browser, do it NOW with tool calls and reply with only the tool call. Do exactly this request only. If the message is just conversation and not a task, answer it normally in character; never say there is nothing to do.)")
+                "\n\n(System note: the message above is the user's request. If it needs the phone or the browser, do it now and reply with only the tool call. Do exactly this request only. If it is just chat, reply in character.)")
         }
         if (resume && lastIdx >= 0) {
             msgs[lastIdx] = Msg("user", msgs[lastIdx].content + "\n\n(System note: the user wants you to continue or redo your previous task. Previous task:\n" + prevTask + "\nLook at the screen/page now and carry on from where it stopped. Do only that task.)")
@@ -523,7 +544,7 @@ How to work:
     private fun ensureRegistered() {
         if (registered) return
         synchronized(this) {
-            if (!registered) { registerBuiltins(); com.sahil.chibi.plugins.PluginManager.register(); registered = true }
+            if (!registered) { registerBuiltins(); NanaFiles.tools().forEach { ToolRegistry.register(it) }; com.sahil.chibi.plugins.PluginManager.register(); registered = true }
         }
     }
 
@@ -645,6 +666,7 @@ How to work:
 
     /** Runs one registered tool: checks name, arguments and switches, retries read-only tools, and returns a structured outcome. */
     private fun runTool(ctx: Context, name: String, args: JSONObject): ToolOutcome {
+        ranAny = true
         ensureRegistered()
         val def = ToolRegistry.get(name) ?: run {
             val near = ToolCore.suggest(name, knownNames())

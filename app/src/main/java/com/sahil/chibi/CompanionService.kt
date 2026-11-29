@@ -330,6 +330,7 @@ class CompanionService : Service() {
 
     override fun onDestroy() {
         dead = true
+        ChatBus.post = null
         running = false
         Call.stop()
         Ears.stopAll()
@@ -1454,6 +1455,7 @@ class CompanionService : Service() {
 
         panelV = Theme.version
         panel = root; scroll = sc; listCol = col; input = et; micBtn = mic; sendBtn = send; subtitle = sub
+        ChatBus.post = { t, fs -> if (listCol == null) false else { main.post { addMsg(t, false, null, emptyList(), fs) }; true } }
         val (sw, sh) = screen()
         panelLp = WindowManager.LayoutParams(
             sw - dp(16), (sh * 0.5f).toInt(),
@@ -1602,7 +1604,7 @@ class CompanionService : Service() {
         nextDecision = SystemClock.uptimeMillis() + 2000
     }
 
-    private fun addMsg(msg: String, user: Boolean, meta: String?, thumbs: List<android.graphics.Bitmap> = emptyList()) {
+    private fun addMsg(msg: String, user: Boolean, meta: String?, thumbs: List<android.graphics.Bitmap> = emptyList(), files: List<Att> = emptyList()) {
         val col = listCol ?: return
         val box = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
         val stamp = java.text.SimpleDateFormat("h:mm a", Locale.getDefault()).format(java.util.Date())
@@ -1655,7 +1657,28 @@ class CompanionService : Service() {
                 layoutParams = LinearLayout.LayoutParams(dp(170), dp(130)).apply { bottomMargin = dp(4); gravity = if (user) Gravity.END else Gravity.START }
             })
         }
-        if (msg.isNotBlank() || thumbs.isEmpty()) box.addView(t)
+        for (att in files) {
+            val save = { Thread { val ok = NanaFiles.saveToDownloads(this, att.file, att.name, att.mime); main.post { android.widget.Toast.makeText(this, if (ok) "Saved in Downloads/Nana" else "Could not save", android.widget.Toast.LENGTH_SHORT).show() } }.start(); Unit }
+            val bm = att.thumb
+            if (bm != null) {
+                box.addView(android.widget.ImageView(this).apply {
+                    setImageBitmap(bm); scaleType = android.widget.ImageView.ScaleType.CENTER_CROP
+                    outlineProvider = object : android.view.ViewOutlineProvider() { override fun getOutline(v: View, o: android.graphics.Outline) { o.setRoundRect(0, 0, v.width, v.height, dp(14).toFloat()) } }
+                    clipToOutline = true
+                    layoutParams = LinearLayout.LayoutParams(dp(220), dp(170)).apply { bottomMargin = dp(4); gravity = Gravity.START }
+                    setOnClickListener { save() }
+                })
+            }
+            box.addView(TextView(this).apply {
+                text = "\uD83D\uDCCE " + att.name + "  \u00B7  " + (if (att.size < 1048576) "${att.size / 1024 + 1} KB" else "%.1f MB".format(att.size / 1048576.0)) + "  \u00B7  Save"
+                textSize = 12.5f; setTextColor(Theme.ac2)
+                setPadding(dp(12), dp(8), dp(12), dp(8))
+                background = GradientDrawable().apply { setColor(0x22FFFFFF); cornerRadius = dp(12).toFloat() }
+                setOnClickListener { save() }
+                layoutParams = LinearLayout.LayoutParams(LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT).apply { bottomMargin = dp(4) }
+            })
+        }
+        if (msg.isNotBlank() || (thumbs.isEmpty() && files.isEmpty())) box.addView(t)
         box.addView(info)
         col.addView(box, LinearLayout.LayoutParams(
             LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT

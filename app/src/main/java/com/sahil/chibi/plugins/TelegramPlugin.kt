@@ -83,7 +83,7 @@ object TelegramPlugin : Plugin {
     override val tools = listOf(
         PluginTool(
             "telegram_send",
-            "Send a Telegram message from the user's bot. Leave chat_id out to message the user's own chat. Only when the user asked.",
+            "Send a Telegram message from the user's bot RIGHT NOW. Leave chat_id out to message the user's own chat. For \"after N minutes\" or any later time use task_schedule instead. Only when the user asked.",
             listOf(ParamSpec("chat_id", "string", false), ParamSpec("message", "string", true)),
             readOnly = false
         ) { c, a ->
