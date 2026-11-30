@@ -41,3 +41,6 @@ Characters: LivLiv (livliv.ai). Nana is used under the LivLiv Featured Character
 ## Build
 GitHub Actions builds the APK on every push and publishes it at Releases > latest-build > mochi.apk.
 The app is signed with a fixed key (app/debug.keystore) so every build installs as an update.
+
+### Several brain servers
+In the Brain card you can add backup server addresses (comma separated, same token). The app talks to whichever one is up and is the leader, switches by itself when it goes down, and shares your AI providers with all of them. The servers decide the leader among themselves; see the nana-brain README.

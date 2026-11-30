@@ -22,7 +22,8 @@ object BrainPlugin : Plugin {
     override val description = "Your own always-on server for Nana: a place to keep notes and tasks she can read and write."
     override val fields = listOf(
         PluginField("url", "Server address", "http://1.2.3.4:8080"),
-        PluginField("token", "Server token", "the BRAIN_TOKEN you set", secret = true)
+        PluginField("token", "Server token", "the BRAIN_TOKEN you set", secret = true),
+        PluginField("urls2", "Backup server addresses (optional, comma separated, same token)", "https://nana.onrender.com")
     )
     override val help = "Run server/brain_server.py from the repo on your server (steps in server/README.md), set BRAIN_TOKEN there, then paste the address and the same token here."
     override val options = listOf(
@@ -40,7 +41,7 @@ object BrainPlugin : Plugin {
         val app = ctx.applicationContext
         Thread {
             if (share) syncProviders(app, true)
-            else { call(app, "DELETE", "/v1/providers"); SecureStore.setMeta(app, "brain_prov_hash", "") }
+            else { callAll(app, "DELETE", "/v1/providers"); SecureStore.setMeta(app, "brain_prov_hash", "") }
         }.start()
     }
 
@@ -63,15 +64,52 @@ object BrainPlugin : Plugin {
         val body = providersJson(c)
         val h = body.hashCode().toString()
         if (!force && SecureStore.meta(c, "brain_prov_hash") == h) return true
-        val r = call(c, "PUT", "/v1/providers", body)
-        if (r.ok) SecureStore.setMeta(c, "brain_prov_hash", h)
-        return r.ok
+        val ok = callAll(c, "PUT", "/v1/providers", body)
+        if (ok) SecureStore.setMeta(c, "brain_prov_hash", h)
+        return ok
     }
 
     /** Address of the web dashboard. The token is in the part after # so it is not sent to the server in the request. */
     fun dashboardUrl(c: Context): String = if (!isConnected(c)) "" else base(c) + "/#t=" + Uri.encode(tok(c))
 
-    private fun base(c: Context) = SecureStore.meta(c, "brain_url")
+    private fun extras(c: Context): List<String> = SecureStore.meta(c, "brain_urls2").split(",").map { it.trim().trimEnd('/') }.filter { it.startsWith("http") }
+    private fun all(c: Context): List<String> = (listOf(SecureStore.meta(c, "brain_url")) + extras(c)).filter { it.isNotEmpty() }.distinct()
+
+    /** The address in use right now: the one picked last (the live leader), else the main one. Never touches the network. */
+    private fun base(c: Context): String {
+        val a = SecureStore.meta(c, "brain_active")
+        return if (a.isNotEmpty() && a in all(c)) a else SecureStore.meta(c, "brain_url")
+    }
+
+    @Volatile private var pickedAt = 0L
+
+    /** Pings every address and remembers the one that is up and is the leader (the first one that is up if none says so). Background threads only. */
+    private fun pick(c: Context): String {
+        var first = ""
+        var best = ""
+        for (u in all(c)) {
+            try {
+                val r = Http.call("GET", "$u/v1/ping", mapOf("Authorization" to "Bearer " + tok(c)))
+                if (!r.ok || !r.json().optBoolean("ok")) continue
+                if (first.isEmpty()) first = u
+                if (r.json().optBoolean("leader", true)) { best = u; break }
+            } catch (e: Exception) {}
+        }
+        val chosen = best.ifEmpty { first }
+        if (chosen.isNotEmpty()) SecureStore.setMeta(c, "brain_active", chosen)
+        pickedAt = System.currentTimeMillis()
+        return chosen
+    }
+
+    private fun raw(c: Context, u: String, method: String, path: String, body: String?): Http.Res =
+        try { Http.call(method, u + path, mapOf("Authorization" to "Bearer " + tok(c)), body) } catch (e: Exception) { Http.Res(0, "") }
+
+    /** Same request to every address (providers must reach the backup servers too). True only when all answered ok. */
+    fun callAll(c: Context, method: String, path: String, body: String? = null): Boolean {
+        var ok = true
+        for (u in all(c)) if (!raw(c, u, method, path, body).ok) ok = false
+        return ok
+    }
     private fun tok(c: Context) = SecureStore.get(c, "brain_token")
     fun runTasks(c: Context) = SecureStore.meta(c, "brain_run") != "0"
 
@@ -79,8 +117,17 @@ object BrainPlugin : Plugin {
     override fun account(ctx: Context) = base(ctx).substringAfter("://")
 
     /** One request to the server. code 0 means it could not be reached. */
-    fun call(c: Context, method: String, path: String, body: String? = null): Http.Res =
-        try { Http.call(method, base(c) + path, mapOf("Authorization" to "Bearer " + tok(c)), body) } catch (e: Exception) { Http.Res(0, "") }
+    fun call(c: Context, method: String, path: String, body: String? = null): Http.Res {
+        val multi = all(c).size > 1
+        if (multi && System.currentTimeMillis() - pickedAt > 60000) pick(c)
+        var r = raw(c, base(c), method, path, body)
+        // unreachable, or a node that is not the active one: look for the live leader and try once more
+        if (multi && (r.code == 0 || r.code == 409 || r.code == 502 || r.code == 503 || r.code == 504)) {
+            val u = pick(c)
+            if (u.isNotEmpty()) r = raw(c, u, method, path, body)
+        }
+        return r
+    }
 
     private fun err(r: Http.Res) = when (r.code) {
         0 -> "Could not reach the brain server."
@@ -99,6 +146,8 @@ object BrainPlugin : Plugin {
                 if (r.ok && r.json().optBoolean("ok")) {
                     val pj = r.json()
                     SecureStore.setMeta(ctx, "brain_url", u)
+                    SecureStore.setMeta(ctx, "brain_urls2", (input["urls2"] ?: "").trim())
+                    SecureStore.setMeta(ctx, "brain_active", "")
                     SecureStore.put(ctx, "brain_token", t)
                     SecureStore.setMeta(ctx, "brain_agent", if (pj.optBoolean("agent")) "1" else "0")
                     SecureStore.setMeta(ctx, "brain_tg", if (pj.optBoolean("telegram")) "1" else "0")
@@ -110,6 +159,8 @@ object BrainPlugin : Plugin {
 
     override fun disconnect(ctx: Context) {
         SecureStore.setMeta(ctx, "brain_url", "")
+        SecureStore.setMeta(ctx, "brain_urls2", "")
+        SecureStore.setMeta(ctx, "brain_active", "")
         SecureStore.setMeta(ctx, "brain_agent", "0")
         SecureStore.setMeta(ctx, "brain_tg", "0")
         SecureStore.remove(ctx, "brain_token")
