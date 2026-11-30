@@ -30,7 +30,10 @@ object ComposioPlugin : Plugin {
     private fun uid(c: Context) = SecureStore.meta(c, "composio_uid").ifEmpty { "nana" }
 
     private fun call(c: Context, method: String, url: String, body: String? = null): Http.Res =
-        try { Http.call(method, url, mapOf("x-api-key" to key(c)), body) } catch (e: Exception) { Http.Res(0, "") }
+        try { Http.call(method, url, hdr(key(c)), body) } catch (e: Exception) { Http.Res(0, "") }
+
+    /** Composio has several key kinds and each goes in its own header: project key (ak_...) in x-api-key, user key (uak_...) in x-user-api-key. */
+    private fun hdr(k: String): Map<String, String> = if (k.startsWith("uak_")) mapOf("x-user-api-key" to k) else mapOf("x-api-key" to k)
 
     private fun bad(r: Http.Res) = if (r.code == 0) "No connection to Composio right now." else Http.why(r)
 
@@ -45,12 +48,14 @@ object ComposioPlugin : Plugin {
         val u = (input["user_id"] ?: "").trim().filter { it.isLetterOrDigit() || it == '-' || it == '_' || it == '.' || it == '@' }.take(64).ifEmpty { "nana" }
         Thread {
             try {
-                val r = Http.call("GET", "$BASE/connected_accounts?limit=1", mapOf("x-api-key" to k))
+                var r = Http.call("GET", "$BASE/connected_accounts?limit=1", hdr(k))
+                // a scoped key may not be allowed to list accounts; any other call that works proves the key is valid
+                if (r.code == 403) r = Http.call("GET", "$BASE/toolkits?limit=1", hdr(k))
                 if (r.ok) {
                     SecureStore.put(ctx, "composio_key", k)
                     SecureStore.setMeta(ctx, "composio_uid", u)
                     done(true, "Connected. Now ask Nana to connect an app, for example \"connect gmail\".")
-                } else done(false, if (r.code == 401 || r.code == 403) "Composio rejected this key." else "Composio problem: " + Http.why(r))
+                } else done(false, if (r.code == 401) "Composio rejected this key. Use the Project API key (starts with ak_): platform.composio.dev > your project > Settings > API Keys. Organization or user keys do not work here." else if (r.code == 403) "This key has no permission. Make a new key with full access, or Read+Write on Connected accounts and Tools." else "Composio problem: " + Http.why(r))
             } catch (e: Exception) { done(false, "No connection to Composio right now.") }
         }.start()
     }
