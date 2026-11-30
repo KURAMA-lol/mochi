@@ -24,8 +24,8 @@ Secrets are typed into the app on your phone and stored encrypted (AES-GCM, key 
 Sending to yourself never asks for Allow. Nana only replies to you or to a task you scheduled.
 
 ### Composio (hundreds of apps)
-1. Get an API key at platform.composio.dev > Settings > API keys.
-2. Paste it in the Composio card and tap Connect.
+1. Open dashboard.composio.dev, your project, AI clients (MCP, https://connect.composio.dev/mcp) and copy the consumer key. No REST API key is used.
+2. Paste it in the Composio card and tap Connect. Nana learns Composio's tools from the MCP server herself.
 3. Tell Nana "connect gmail" (or calendar, github, slack, notion, drive...). Sign in once in the browser.
 4. Then just ask: "what is unread in my mail", "add a meeting tomorrow 4pm". Reading is silent; anything that changes something shows an Allow card.
 
