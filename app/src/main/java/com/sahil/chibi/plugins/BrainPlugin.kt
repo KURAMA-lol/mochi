@@ -17,18 +17,17 @@ import java.util.Locale
  */
 object BrainPlugin : Plugin {
     override val id = "brain"
-    override val name = "Brain server"
+    override val name = "Home server"
     override val icon = "🧠"
-    override val description = "Your own always-on server for Nana: a place to keep notes and tasks she can read and write."
+    override val description = "Your always-on server. Nana keeps notes and tasks there and keeps working when the phone is off."
     override val fields = listOf(
         PluginField("url", "Server address", "http://1.2.3.4:8080"),
-        PluginField("token", "Server token", "the BRAIN_TOKEN you set", secret = true),
-        PluginField("urls2", "Backup server addresses (optional, comma separated, same token)", "https://nana.onrender.com")
+        PluginField("token", "Server token", "the BRAIN_TOKEN you set", secret = true)
     )
-    override val help = "Run server/brain_server.py from the repo on your server (steps in server/README.md), set BRAIN_TOKEN there, then paste the address and the same token here."
+    override val help = "Paste the server address and the same BRAIN_TOKEN you set on the server. If the server is down, it is saved anyway and used once it is back."
     override val options = listOf(
-        PluginField("run_tasks", "Run tasks the server schedules (only if the server has no brain of its own)", toggle = true),
-        PluginField("share_providers", "Share my AI providers with the server (sent over the network, read the server README first)", toggle = true)
+        PluginField("run_tasks", "Run the server's tasks on this phone", toggle = true),
+        PluginField("share_providers", "Share my AI providers with the server", toggle = true)
     )
 
     override fun optionValues(ctx: Context) = mapOf("run_tasks" to (if (runTasks(ctx)) "1" else "0"), "share_providers" to (if (sharing(ctx)) "1" else "0"))
@@ -146,13 +145,23 @@ object BrainPlugin : Plugin {
                 if (r.ok && r.json().optBoolean("ok")) {
                     val pj = r.json()
                     SecureStore.setMeta(ctx, "brain_url", u)
-                    SecureStore.setMeta(ctx, "brain_urls2", (input["urls2"] ?: "").trim())
+                    SecureStore.setMeta(ctx, "brain_urls2", "")
                     SecureStore.setMeta(ctx, "brain_active", "")
                     SecureStore.put(ctx, "brain_token", t)
                     SecureStore.setMeta(ctx, "brain_agent", if (pj.optBoolean("agent")) "1" else "0")
                     SecureStore.setMeta(ctx, "brain_tg", if (pj.optBoolean("telegram")) "1" else "0")
                     done(true, if (pj.optBoolean("agent")) "Connected. The server has its own Nana brain: it answers Telegram and runs tasks itself, even when this phone is off." else "Connected to the brain server (notes and tasks only).")
-                } else done(false, if (r.code == 401) "The server refused this token." else "That address did not answer like a brain server (" + r.code + ").")
+                } else if (r.code == 401) done(false, "The server refused this token.")
+                else if (r.code == 0 || r.code in 500..599) {
+                    // the server is down or moving: keep the address so Nana picks it up by herself when it is back
+                    SecureStore.setMeta(ctx, "brain_url", u)
+                    SecureStore.setMeta(ctx, "brain_urls2", "")
+                    SecureStore.setMeta(ctx, "brain_active", "")
+                    SecureStore.put(ctx, "brain_token", t)
+                    SecureStore.setMeta(ctx, "brain_agent", "0")
+                    SecureStore.setMeta(ctx, "brain_tg", "0")
+                    done(true, "Saved, but the server is not answering right now (" + (if (r.code == 0) "no reply" else r.code.toString()) + "). Nana works on the phone alone until it is back, then switches over by herself.")
+                } else done(false, "That address did not answer like a Nana server (" + r.code + "). Check the address.")
             } catch (e: Exception) { done(false, "Could not reach the server. Check the address and port, and that it is running.") }
         }.start()
     }

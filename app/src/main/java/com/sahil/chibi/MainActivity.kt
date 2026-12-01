@@ -187,7 +187,7 @@ class MainActivity : Activity() {
         web.addJavascriptInterface(Bridge(), "Android")
         buildUi()
         web.loadUrl("file:///android_asset/settings.html")
-        if (intent?.getBooleanExtra("open_plugins", false) == true) web.postDelayed({ js("tab('cfg');var e=document.getElementById('plugCards');if(e)e.scrollIntoView()") }, 1200)
+        if (intent?.getBooleanExtra("open_plugins", false) == true) web.postDelayed({ js("tab('apps');var e=document.getElementById('plugCards');if(e)e.scrollIntoView()") }, 1200)
         // ask for mic + notification permission up front (overlay permission needs the settings screen)
         askRuntimePerms()
     }
