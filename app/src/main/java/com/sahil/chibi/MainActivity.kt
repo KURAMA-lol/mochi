@@ -126,7 +126,7 @@ class MainActivity : Activity() {
         root.viewTreeObserver.addOnGlobalLayoutListener {
             val r = Rect(); root.getWindowVisibleDisplayFrame(r)
             val kb = dm.heightPixels - r.bottom > dm.heightPixels * 0.18f
-            header.visibility = if (kb) View.GONE else View.VISIBLE
+            header.visibility = if (kb || coverOn || nanaHidden) View.GONE else View.VISIBLE
         }
         rootV = root; glowV = glow; applyNativeTheme()
         setContentView(root)
@@ -194,9 +194,16 @@ class MainActivity : Activity() {
 
     private var coverOn = false
 
+    @Volatile private var nanaHidden = false
+    private fun hideNana(on: Boolean) {
+        nanaHidden = on
+        if (::header.isInitialized) header.visibility = if (on || coverOn) View.GONE else View.VISIBLE
+    }
+
     private fun applyCover(on: Boolean) {
         if (coverOn == on) return
         coverOn = on
+        if (::header.isInitialized) header.visibility = if (on || nanaHidden) View.GONE else View.VISIBLE
         if (!on) { try { (getSystemService(INPUT_METHOD_SERVICE) as android.view.inputmethod.InputMethodManager).hideSoftInputFromWindow(window.decorView.windowToken, 0) } catch (e: Throwable) {} }
         ui.postDelayed({ if (coverOn == on) applyBars(on) }, if (on) 0L else 220L)
         if (CompanionService.running) {
@@ -738,6 +745,12 @@ class MainActivity : Activity() {
         @JavascriptInterface fun teamPost(text: String, target: String) { Thread { Team.post(this@MainActivity, text, target) }.start() }
 
         @JavascriptInterface fun teamStop() { Team.stopAll("Stopped by you.") }
+
+        @JavascriptInterface fun hideNana(on: Boolean) { runOnUiThread { this@MainActivity.hideNana(on) } }
+        @JavascriptInterface fun chatState(since: Int): String = AppChat.state(this@MainActivity, since)
+        @JavascriptInterface fun chatSend(text: String) { AppChat.send(this@MainActivity, text) }
+        @JavascriptInterface fun chatStop() { AppChat.stop() }
+        @JavascriptInterface fun chatClear() { AppChat.clear(this@MainActivity) }
 
         @JavascriptInterface fun connList(): String = Connect.json(this@MainActivity)
 
