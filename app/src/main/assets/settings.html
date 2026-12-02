@@ -1318,7 +1318,7 @@ function tab(id){
   if (sec === 'mem') memLoad();
   if (sec === 'route') renderRoute();
   if (sec === 'team') teamOpen();
-  if (sec === 'chat') chOpen(); else if (CH.timer) chStopPoll();
+  if (sec === 'chat') chOpen(); else if (window.CH && CH.timer) chStopPoll();
   if (sec === 'skills') skLoad();
   toggleMenu(false); buildDrawerNav();
   window.scrollTo(0,0);
@@ -1658,7 +1658,9 @@ function loadStats(){
 }
 
 function renderAll(){ refreshStatus(); renderProviders(); renderPrio(); renderRoute(); renderPersona(); }
-renderAll(); window.__ready = true; tab('home'); applyTheme(false);
+try{applyTheme(false);}catch(e){}
+try{renderAll();}catch(e){}
+window.__ready = true; tab('home'); applyTheme(false);
 </script>
 <script>
 function agLoad(){try{if(!Android.getAgent)return;var a=JSON.parse(Android.getAgent());document.getElementById('agOn').checked=a.on;document.getElementById('agAct').checked=a.act;document.getElementById('kbOn').checked=a.kb;document.getElementById('askOn').checked=a.ask!==false;var am=document.getElementById('askMode');if(am&&Android.getAskMode)am.value=Android.getAskMode();var wa=document.getElementById('waOn');if(wa&&Android.getWatchAlong)wa.checked=!!Android.getWatchAlong();var w=document.getElementById('wakeOn');if(w)w.checked=!!a.wake;remLoad();logLoad();}catch(x){}}
