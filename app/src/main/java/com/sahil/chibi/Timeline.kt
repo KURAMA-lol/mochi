@@ -8,7 +8,9 @@ import android.graphics.drawable.GradientDrawable
 import android.os.SystemClock
 import android.view.Gravity
 import android.view.View
+import android.view.MotionEvent
 import android.widget.LinearLayout
+import android.widget.ScrollView
 import android.widget.TextView
 import kotlin.math.PI
 import kotlin.math.sin
@@ -63,12 +65,21 @@ class Timeline(ctx: Context, private val request: String) : LinearLayout(ctx) {
         val line = View(context).apply { setBackgroundColor(0x33FFFFFF) }
         val tv = TextView(context).apply { textSize = 13.5f; minHeight = dp(18); gravity = Gravity.CENTER_VERTICAL }
         val tm = TextView(context).apply { textSize = 11f; setTextColor(0x88F2F3F5.toInt()) }
+        val sub = TextView(context).apply {
+            textSize = 11.5f; setTextColor(0x99F2F3F5.toInt()); maxLines = 1; ellipsize = android.text.TextUtils.TruncateAt.END
+            visibility = View.GONE
+        }
         val det = TextView(context).apply {
             textSize = 11.5f; typeface = Typeface.MONOSPACE; setTextColor(0xB3F2F3F5.toInt()); setPadding(0, dp(4), 0, 0)
             visibility = View.GONE
         }
         val box = LinearLayout(context)
         var detail = ""
+        var input = ""
+        var result = ""
+        var subText = ""
+        var note = ""
+        var count = 1
         var t0 = 0L
         var ms = -1L
         var open = false
@@ -82,7 +93,7 @@ class Timeline(ctx: Context, private val request: String) : LinearLayout(ctx) {
             val head = LinearLayout(context).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL }
             head.addView(tv, lp(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f))
             head.addView(tm, lp(LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT))
-            right.addView(head); right.addView(det)
+            right.addView(head); right.addView(sub); right.addView(det)
             box.addView(left, lp(LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.MATCH_PARENT))
             box.addView(right, lp(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f))
             box.setOnClickListener { open = !open; refresh() }
@@ -91,11 +102,19 @@ class Timeline(ctx: Context, private val request: String) : LinearLayout(ctx) {
 
         fun refresh() {
             dot.state = state; dot.invalidate()
-            tv.text = title
+            tv.text = if (count > 1) title + "  \u00D7" + count else title
+            val shownSub = if (state == 3 && note.isNotEmpty()) note else subText
+            sub.text = shownSub
+            sub.visibility = if (shownSub.isEmpty()) View.GONE else View.VISIBLE
+            sub.setTextColor(if (state == 3) 0xCCFFB4C0.toInt() else 0x99F2F3F5.toInt())
             tv.setTextColor(when (state) { 0 -> 0x88F2F3F5.toInt(); 1 -> 0xFFFFFFFF.toInt(); 3 -> 0xFFFFB4C0.toInt(); else -> 0xFFF2F3F5.toInt() })
             tv.typeface = if (state == 1) Typeface.DEFAULT_BOLD else Typeface.DEFAULT
             tm.text = if (ms >= 0 && state >= 2) fmt(ms) else ""
-            if (open) { det.visibility = View.VISIBLE; det.text = if (detail.isEmpty()) "No details for this step." else detail }
+            if (open) {
+                det.visibility = View.VISIBLE
+                val d = if (input.isNotEmpty() || result.isNotEmpty()) (if (input.isNotEmpty()) "INPUT\n" + input + "\n\n" else "") + (if (result.isNotEmpty()) "RESULT\n" + result else "Working...") else detail
+                det.text = if (d.isEmpty()) "No details for this step." else d
+            }
             else det.visibility = View.GONE
         }
     }
@@ -103,7 +122,20 @@ class Timeline(ctx: Context, private val request: String) : LinearLayout(ctx) {
     private fun fmt(ms: Long) = if (ms < 1000) "${ms}ms" else String.format(java.util.Locale.US, "%.1fs", ms / 1000.0)
 
     private val header = TextView(ctx).apply { textSize = 11.5f; setTextColor(0xAAF2F3F5.toInt()); setPadding(0, 0, 0, dp(8)) }
+    private class MaxScroll(ctx: Context, private val maxH: Int) : ScrollView(ctx) {
+        override fun onMeasure(w: Int, h: Int) { super.onMeasure(w, MeasureSpec.makeMeasureSpec(maxH, MeasureSpec.AT_MOST)) }
+    }
     private val rowsBox = LinearLayout(ctx).apply { orientation = LinearLayout.VERTICAL }
+    private val scroll = MaxScroll(ctx, (260 * ctx.resources.displayMetrics.density).toInt()).apply {
+        isVerticalScrollBarEnabled = false
+        overScrollMode = View.OVER_SCROLL_NEVER
+        addView(rowsBox)
+    }
+    @Volatile private var lastTouch = 0L
+    private fun follow() {
+        if (SystemClock.uptimeMillis() - lastTouch < 6000L) return
+        scroll.post { scroll.fullScroll(View.FOCUS_DOWN) }
+    }
     private val order = ArrayList<Row>()
     private val start = SystemClock.uptimeMillis()
     private val r1: Row
@@ -119,7 +151,7 @@ class Timeline(ctx: Context, private val request: String) : LinearLayout(ctx) {
             if (finished) return
             val now = SystemClock.uptimeMillis()
             for (r in order) if (r.state == 1) r.tm.text = fmt(now - r.t0)
-            header.text = "Nana is working · " + fmt(now - start) + " · tap a step to inspect"
+            header.text = "Working \u00B7 " + fmt(now - start) + (if (tools > 0) " \u00B7 " + tools + (if (tools == 1) " step" else " steps") else "")
             postDelayed(this, 400)
         }
     }
@@ -129,13 +161,18 @@ class Timeline(ctx: Context, private val request: String) : LinearLayout(ctx) {
         setPadding(dp(12), dp(10), dp(12), dp(0))
         background = GradientDrawable().apply { setColor(0x0FFFFFFF); cornerRadius = dp(16).toFloat(); setStroke(dp(1), 0x1FFFFFFF) }
         addView(header)
-        addView(rowsBox)
+        addView(scroll)
+        scroll.setOnTouchListener { v, e ->
+            if (e.action == MotionEvent.ACTION_DOWN || e.action == MotionEvent.ACTION_MOVE) { lastTouch = SystemClock.uptimeMillis(); v.parent?.requestDisallowInterceptTouchEvent(true) }
+            false
+        }
         val r0 = Row("Request received", 2).apply { detail = request.take(400) }
         r1 = Row("Understanding your request", 1).apply { t0 = start }
         prep = Row("Preparing response", 0)
         for (r in listOf(r0, r1, prep)) { order.add(r); rowsBox.addView(r.box) }
         fixLines()
-        header.text = "Nana is working · tap a step to inspect"
+        header.text = "Working"
+        header.setTextColor(0xCCF2F3F5.toInt())
     }
 
     override fun onAttachedToWindow() { super.onAttachedToWindow(); if (!finished) post(tick) }
@@ -151,6 +188,12 @@ class Timeline(ctx: Context, private val request: String) : LinearLayout(ctx) {
     private fun label(name: String): String {
         val n = name.lowercase()
         return when {
+            n == "agent_browser" -> "Browser"
+            n.contains("shell") -> "Running a command"
+            n.contains("py_run") -> "Running Python"
+            n.contains("pip") -> "Installing a package"
+            n.contains("skill") -> "Using a skill"
+            n.contains("vault") -> "Using a saved secret"
             n.contains("search") -> "Searching the web"
             n.contains("screen_read") -> "Reading the screen"
             n.contains("read") -> "Reading the page"
@@ -163,6 +206,32 @@ class Timeline(ctx: Context, private val request: String) : LinearLayout(ctx) {
             n.contains("status") -> "Checking phone status"
             n.contains("dial") || n.contains("call") -> "Preparing the call"
             else -> name.replace('_', ' ').replaceFirstChar { it.uppercase() }
+        }
+    }
+
+    private fun prettyArgs(raw: String): String {
+        val o = try { org.json.JSONObject(raw) } catch (e: Exception) { return raw.take(300) }
+        val sb = StringBuilder()
+        val it = o.keys()
+        while (it.hasNext()) { val k = it.next(); sb.append(k).append(": ").append(o.opt(k).toString().take(200)).append('\n') }
+        return sb.toString().trim()
+    }
+
+    private fun subOf(name: String, raw: String): String {
+        val o = try { org.json.JSONObject(raw) } catch (e: Exception) { return "" }
+        val u = o.optString("url")
+        return when {
+            name == "agent_browser" -> o.optString("command").substringAfter(' ', "").take(60)
+            u.isNotEmpty() -> try { val x = java.net.URI(if (u.startsWith("http")) u else "https://" + u); ((x.host ?: u) + (x.path ?: "").let { p -> if (p.length > 1) p.take(26) else "" }).take(52) } catch (e: Exception) { u.take(52) }
+            o.has("command") -> o.optString("command").take(60)
+            o.has("query") -> o.optString("query").take(60)
+            o.optString("text").isNotEmpty() -> "\"" + o.optString("text").take(44) + "\""
+            o.optString("source").isNotEmpty() -> o.optString("source").take(52)
+            o.optString("name").isNotEmpty() -> o.optString("name").take(44)
+            o.has("id") -> "element " + o.optInt("id")
+            o.optString("direction").isNotEmpty() -> o.optString("direction")
+            o.optString("key").isNotEmpty() -> o.optString("key")
+            else -> ""
         }
     }
 
@@ -180,15 +249,34 @@ class Timeline(ctx: Context, private val request: String) : LinearLayout(ctx) {
             "tool" -> {
                 if (r1.state == 1) { r1.state = 2; r1.ms = now - r1.t0; r1.refresh() }
                 analyse?.let { it.state = 0; it.ms = -1; it.title = "Analysing results"; it.refresh() }
-                val row = Row(label(text.substringBefore('\u0001')), 1)
-                row.detail = text.substringAfter('\u0001', "").take(500); row.t0 = now
-                insertBefore(row, analyse ?: prep)
-                lastTool = row; tools++
+                val tname = text.substringBefore('\u0001')
+                val traw = text.substringAfter('\u0001', "")
+                var title = label(tname)
+                if (tname == "agent_browser") {
+                    val verb = try { org.json.JSONObject(traw).optString("command").trim().substringBefore(' ') } catch (e: Exception) { "" }
+                    if (verb.isNotEmpty()) title = "Browser \u00B7 " + verb
+                }
+                val subT = subOf(tname, traw)
+                val prevRow = lastTool
+                if (prevRow != null && prevRow.state >= 2 && prevRow.title == title && prevRow.subText == subT) {
+                    prevRow.count++; prevRow.state = 1; prevRow.t0 = now; prevRow.ms = -1; prevRow.note = ""; prevRow.result = ""
+                    prevRow.refresh(); tools++
+                    follow()
+                } else {
+                    val row = Row(title, 1)
+                    row.subText = subT; row.input = prettyArgs(traw).take(500); row.t0 = now
+                    row.refresh()
+                    insertBefore(row, analyse ?: prep)
+                    lastTool = row; tools++
+                    follow()
+                }
             }
             "ok", "fail" -> lastTool?.let {
                 it.state = if (kind == "ok") 2 else 3; it.ms = now - it.t0
-                it.detail += (if (it.detail.isEmpty()) "" else "\n") + "-> " + text
+                it.result = text.take(600)
+                if (kind != "ok") it.note = text.take(90)
                 it.refresh()
+                follow()
             }
         }
     }
@@ -213,18 +301,18 @@ class Timeline(ctx: Context, private val request: String) : LinearLayout(ctx) {
             "stopped" -> "Stopped · " + n
             else -> "Failed · " + n
         }
-        rowsBox.visibility = View.GONE
+        scroll.visibility = View.GONE
         setPadding(dp(12), dp(10), dp(12), dp(10))
         header.setPadding(0, 0, 0, 0)
         refreshHeader()
         header.setOnClickListener {
-            rowsBox.visibility = if (rowsBox.visibility == View.GONE) View.VISIBLE else View.GONE
-            header.setPadding(0, 0, 0, if (rowsBox.visibility == View.GONE) 0 else dp(8))
+            scroll.visibility = if (scroll.visibility == View.GONE) View.VISIBLE else View.GONE
+            header.setPadding(0, 0, 0, if (scroll.visibility == View.GONE) 0 else dp(8))
             refreshHeader()
         }
     }
 
     private fun refreshHeader() {
-        header.text = summary + (if (rowsBox.visibility == View.GONE) "  \u25BE" else "  \u25B4")
+        header.text = summary + (if (scroll.visibility == View.GONE) "  \u25BE" else "  \u25B4")
     }
 }

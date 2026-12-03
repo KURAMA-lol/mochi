@@ -767,6 +767,11 @@ class MainActivity : Activity() {
         @JavascriptInterface fun teamConfig(json: String) { try { Team.setConfig(this@MainActivity, json) } catch (e: Exception) {} }
 
         @JavascriptInterface fun skillsList(): String = Skills.listJson(this@MainActivity)
+        @JavascriptInterface fun vaultNames(): String = org.json.JSONArray(Vault.names(this@MainActivity)).toString()
+        @JavascriptInterface fun vaultSet(name: String, value: String): String = Vault.put(this@MainActivity, name, value)
+        @JavascriptInterface fun vaultDelete(name: String) { Vault.delete(this@MainActivity, name) }
+        @JavascriptInterface fun routerStats(): String = IntentRouter.stats(this@MainActivity)
+        @JavascriptInterface fun routerRetrain(): String = IntentRouter.retrain(this@MainActivity)
 
         @JavascriptInterface fun skillSave(name: String, desc: String, body: String): String = Skills.save(this@MainActivity, name, desc, body)
 
@@ -776,7 +781,7 @@ class MainActivity : Activity() {
 
         @JavascriptInterface fun skillImport(url: String) {
             Thread {
-                val r = Skills.importUrl(this@MainActivity, url)
+                val r = Skills.installFrom(this@MainActivity, url)
                 js("skImported(" + JSONObject.quote(r) + ")")
             }.start()
         }

@@ -234,14 +234,57 @@ object AgentBrowser {
         return "Clicked '" + text + "' (" + r + ")\n" + snapshot(ctx)
     }
 
-    fun type(ctx: Context, id: Int, text: String, submit: Boolean): String {
+    private val pwOk = HashMap<String, Long>()
+
+    /** True when element [id] on the page is a password field. */
+    fun isPassword(ctx: Context, id: Int): Boolean =
+        unquote(js(ctx, "(function(id){var e=document.querySelector('[data-nid=\"'+id+'\"]');return (e&&e.type==='password')?'y':'n'})(" + id + ")")) == "y"
+
+    /** Host of the page now showing. */
+    fun host(): String = try { java.net.URI(wv?.url ?: "").host ?: "" } catch (e: Exception) { "" }
+
+    /** Runs JavaScript in the page and returns the value as text. */
+    fun eval(ctx: Context, code: String): String = unquote(js(ctx, "(function(){try{var r=(0,eval)(" + JSONObject.quote(code) + ");if(r===undefined)return 'undefined';if(typeof r==='object')return JSON.stringify(r);return String(r)}catch(e){return 'JS error: '+e.message}})()"))
+
+    /** forward | reload */
+    fun nav(ctx: Context, what: String): String {
+        val w = view(ctx)
+        val ok = onMain { if (what == "forward") { if (w.canGoForward()) { w.goForward(); true } else false } else { w.reload(); true } }
+        if (!ok) return "No later page."
+        Thread.sleep(1200)
+        return snapshot(ctx)
+    }
+
+    /** Number of the first element whose line contains the text (case-insensitive), or -1. */
+    fun findId(ctx: Context, q: String): Int {
+        snapshot(ctx)
+        val ql = q.trim().lowercase()
+        if (ql.isEmpty()) return -1
+        for (i in lastEls.indices) if (lastEls[i].lowercase().contains(ql)) return i
+        return -1
+    }
+
+    fun type(ctx: Context, id: Int, text0: String, submit: Boolean): String {
         appCtx = ctx.applicationContext
+        val text = Vault.resolve(ctx, text0)
+        val usedVault = text != text0
+        val pw = id >= 0 && isPassword(ctx, id)
+        var allowPw = false
+        if (pw) {
+            val h = host()
+            val last = pwOk[h] ?: 0L
+            if (System.currentTimeMillis() - last > 5 * 60_000L) {
+                if (!Agent.askPassword(ctx, h, usedVault)) return "The user did not allow typing a password. Do not try again. Say that the user can type it themselves (browser_show) or tap Allow next time."
+                pwOk[h] = System.currentTimeMillis()
+            }
+            allowPw = true
+        }
         val code = "(function(id,text,submit){var e=document.querySelector('[data-nid=\"'+id+'\"]');if(!e)return 'missing';if(e.type==='password')return 'refused: password fields are off limits';e.scrollIntoView({block:'center'});e.focus();if(e.isContentEditable){document.execCommand('selectAll');document.execCommand('insertText',false,text);}else{var p=e.tagName==='TEXTAREA'?HTMLTextAreaElement.prototype:HTMLInputElement.prototype;var d=Object.getOwnPropertyDescriptor(p,'value');if(d&&d.set)d.set.call(e,text);else e.value=text;}e.dispatchEvent(new Event('input',{bubbles:true}));e.dispatchEvent(new Event('change',{bubbles:true}));if(submit){['keydown','keypress','keyup'].forEach(function(k){e.dispatchEvent(new KeyboardEvent(k,{key:'Enter',code:'Enter',keyCode:13,which:13,bubbles:true}))});var f=e.form;if(f){try{f.requestSubmit()}catch(x){f.submit()}}}return 'typed';})($id," + JSONObject.quote(text) + "," + submit + ")"
         mark = lastHash
-        val r = unquote(js(ctx, code))
+        val r = unquote(js(ctx, if (allowPw) code.replace("if(e.type==='password')return 'refused: password fields are off limits';", "") else code))
         if (r == "missing") return "That element is gone. Call browser_read and pick the number again."
         Thread.sleep(if (submit) 1500 else 400)
-        return r + "\n" + snapshot(ctx)
+        return (if (allowPw) "typed into the password field (hidden)" else r) + "\n" + snapshot(ctx)
     }
 
     fun select(ctx: Context, id: Int, value: String): String {

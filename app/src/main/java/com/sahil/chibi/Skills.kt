@@ -39,8 +39,28 @@ object Skills {
             prefs(c).edit().putString("list", a.toString()).apply()
             return a
         }
-        return try { JSONArray(raw) } catch (e: Exception) { JSONArray() }
+        val a = try { JSONArray(raw) } catch (e: Exception) { JSONArray() }
+        // skills that ship later are added once to lists that already exist
+        if (!prefs(c).getBoolean("ab1", false)) {
+            var has = false
+            for (i in 0 until a.length()) if (a.getJSONObject(i).optString("name") == "agent-browser") has = true
+            if (!has) { a.put(JSONObject().put("name", "agent-browser").put("desc", AB_DESC).put("body", AB_BODY).put("on", true)); store(c, a) }
+            prefs(c).edit().putBoolean("ab1", true).apply()
+        }
+        return a
     }
+
+    private const val AB_DESC = "Drive Nana's browser with agent-browser style commands (open, snapshot, click @e3, fill @e2 text, press Enter, scroll, get text)."
+    private const val AB_BODY = "Use the agent_browser tool (or shell_run with: agent-browser <command>). It works like the agent-browser CLI, on Nana's built-in browser.\n" +
+        "1. agent_browser {\"command\":\"open https://example.com\"} opens a page and returns the snapshot.\n" +
+        "2. snapshot lists page text and numbered elements [3]. In commands, @e3 means element [3].\n" +
+        "3. click @e3 | click \"Sign in\" (by label) | fill @e2 \"hello\" | type @e2 \"hello\" | press Enter | select @e4 \"India\".\n" +
+        "4. scroll down | scroll up | scroll top | scroll bottom | scrollintoview \"Pricing\".\n" +
+        "5. get text | get title | get url | get value @e2 | find text \"Login\" click | wait --text \"Welcome\" | wait 2000.\n" +
+        "6. back | forward | reload | eval document.title | batch \"open https://a.com\" \"snapshot\".\n" +
+        "7. Passwords: fill @e5 \"{{vault:NAME}}\" using a secret the user saved. The user taps Allow first. Never ask the user to paste a password in chat.\n" +
+        "8. After every action read the new snapshot before the next step. If the page did not change, try a different element instead of repeating.\n" +
+        "9. Not available on a phone: install, native Chrome profiles, network routing, HAR, video recording. Say so briefly if asked."
 
     private fun store(c: Context, a: JSONArray) { prefs(c).edit().putString("list", a.toString()).apply() }
 
@@ -126,5 +146,44 @@ object Skills {
             val r = save(c, p.first, p.second, p.third)
             if (r == "ok") "Added skill: " + slug(p.first) else r
         } catch (e: Exception) { "Could not download: " + (e.message ?: e.toString()).take(120) }
+    }
+
+    fun listText(c: Context): String {
+        val a = load(c)
+        if (a.length() == 0) return "No skills yet."
+        val sb = StringBuilder()
+        for (i in 0 until a.length()) { val o = a.getJSONObject(i); sb.append(if (o.optBoolean("on", true)) "[on]  " else "[off] ").append(o.optString("name")).append(": ").append(o.optString("desc")).append('\n') }
+        return sb.toString().trimEnd()
+    }
+
+    /** Installs a skill from a command argument: a SKILL.md link, a GitHub repo or folder link, or owner/repo (optionally owner/repo@skill). */
+    fun installFrom(c: Context, arg0: String): String {
+        var arg = arg0.trim().trim('"', '\'')
+        if (arg.isEmpty()) return "Give a link or owner/repo, for example: skills add vercel-labs/agent-browser"
+        var want = ""
+        if (!arg.startsWith("http")) {
+            if (arg.contains("@")) { want = arg.substringAfter("@"); arg = arg.substringBefore("@") }
+            if (!Regex("^[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+$").matches(arg)) return "I could not read '" + arg0 + "'. Use a https link to a SKILL.md or a GitHub repo, or owner/repo."
+            arg = "https://github.com/" + arg
+        }
+        val urls = ArrayList<String>()
+        val raw = Regex("^https://github.com/([^/]+)/([^/]+?)(?:\\.git)?/?$").find(arg)
+        val tree = Regex("^https://github.com/([^/]+)/([^/]+)/tree/([^/]+)/(.+?)/?$").find(arg)
+        if (raw != null) {
+            val o = raw.groupValues[1]; val r = raw.groupValues[2]
+            for (br in listOf("main", "master")) {
+                if (want.isNotEmpty()) urls.add("https://raw.githubusercontent.com/$o/$r/$br/skills/$want/SKILL.md")
+                urls.add("https://raw.githubusercontent.com/$o/$r/$br/SKILL.md")
+                urls.add("https://raw.githubusercontent.com/$o/$r/$br/skills/$r/SKILL.md")
+            }
+        } else if (tree != null) {
+            urls.add("https://raw.githubusercontent.com/" + tree.groupValues[1] + "/" + tree.groupValues[2] + "/" + tree.groupValues[3] + "/" + tree.groupValues[4] + "/SKILL.md")
+        } else urls.add(arg)
+        var last = ""
+        for (u in urls) {
+            last = importUrl(c, u)
+            if (last.startsWith("Added skill")) { Toolbox.record(c, "skill", last.removePrefix("Added skill: "), "from " + arg.take(60)); return last }
+        }
+        return "No SKILL.md found at that link (" + last.take(100) + "). Give the direct link to the SKILL.md file."
     }
 }

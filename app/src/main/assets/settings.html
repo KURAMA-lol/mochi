@@ -689,6 +689,28 @@ body.tmfs nav,body.tmfs #top,body.tmfs #dnav{visibility:hidden}
     <p class="mut" id="updMsg"></p>
     <p class="mut">The repo is private, so the app needs a token to see new builds. It stays on this phone only. Create one at GitHub > Settings > Developer settings > Fine-grained token, mochi repo only, Contents = Read-only. A popup shows when a new build is ready.</p>
   </div>
+  <h2>Secrets</h2>
+  <div class="card">
+    <p class="mu" style="margin-top:0">Save a password or key once. Nana only sees its name and writes {{vault:name}}; the real text is put in on the phone, after you tap Allow. Stored encrypted with the phone's keystore.</p>
+    <div id="vtList"></div>
+    <input id="vtName" placeholder="name, e.g. github-password" autocomplete="off">
+    <input id="vtVal" type="password" placeholder="the secret" autocomplete="new-password">
+    <div class="btns"><button class="b" onclick="vtSave()">Save secret</button></div>
+    <p class="mu" id="vtMsg"></p>
+  </div>
+  <h2>Learning router</h2>
+  <div class="card">
+    <p class="mu" style="margin-top:0">Nana learns from every message whether a job needs the browser or is just chat. Say "no need to use the browser" and she learns from it at once. Examples are saved in Nana_training.json.</p>
+    <div class="setrow"><span>Saved messages<div class="mut" id="rtInfo">...</div></span><button class="b ghost" onclick="rtRetrain()">Retrain now</button></div>
+    <p class="mu" id="rtMsg"></p>
+  </div>
+  <script>
+  function vtLoad(){var n=[];try{n=JSON.parse(Android.vaultNames());}catch(x){}var h='';n.forEach(function(x){h+='<div class="setrow"><span>'+String(x).replace(/[&<>"]/g,'')+'<div class="mut">hidden</div></span><button class="b ghost" onclick="vtDel(\''+String(x).replace(/[^a-z0-9_.-]/g,'')+'\')">Delete</button></div>';});vg('vtList').innerHTML=h||'<p class="mu">No secrets saved.</p>';}
+  function vtSave(){var r=Android.vaultSet(vg('vtName').value,vg('vtVal').value);vg('vtMsg').textContent=r=='ok'?'Saved. Tell Nana the name.':r;if(r=='ok'){vg('vtName').value='';vg('vtVal').value='';vtLoad();}}
+  function vtDel(n){askYes('Delete secret '+n+'?',function(){Android.vaultDelete(n);vtLoad();},'Delete');}
+  function rtLoad(){try{var s=JSON.parse(Android.routerStats());vg('rtInfo').textContent=s.saved+' messages, '+s.corrections+' corrections';}catch(x){}}
+  function rtRetrain(){vg('rtMsg').textContent='Training...';setTimeout(function(){try{vg('rtMsg').textContent=Android.routerRetrain();}catch(x){vg('rtMsg').textContent='Could not retrain.';}rtLoad();},30);}
+  </script>
   <h2>Clean up</h2>
   <div class="card">
     <div class="setrow"><span>Recent actions log<div class="mut">what she did on your phone</div></span><button class="b ghost" onclick="logClear();this.textContent='Cleared'">Clear</button></div>
@@ -1080,9 +1102,9 @@ body.tmfs nav,body.tmfs #top,body.tmfs #dnav{visibility:hidden}
   </div>
   <div class="card">
     <label style="margin-top:0">Import from a link</label>
-    <input id="skUrl" placeholder="https://github.com/.../SKILL.md">
+    <input id="skUrl" placeholder="link, or owner/repo">
     <div class="btns"><button class="b" onclick="skImport()">Import</button></div>
-    <p class="mu">Use a SKILL.md style file or a GitHub link. Read a skill before turning it on.</p>
+    <p class="mu">A SKILL.md link, a GitHub repo link or owner/repo (like vercel-labs/agent-browser). Nana can also do this herself with: skills add owner/repo. Read a skill before turning it on.</p>
   </div>
   <script>
   var SK=[];
@@ -1319,6 +1341,7 @@ function tab(id){
   if (sec === 'route') renderRoute();
   if (sec === 'team') teamOpen();
   if (sec === 'chat') chOpen(); else if (window.CH && CH.timer) chStopPoll();
+  if (sec === 'data') { try { vtLoad(); rtLoad(); } catch (e) {} }
   if (sec === 'skills') skLoad();
   toggleMenu(false); buildDrawerNav();
   window.scrollTo(0,0);
