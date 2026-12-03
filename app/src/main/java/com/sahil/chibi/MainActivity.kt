@@ -360,6 +360,9 @@ class MainActivity : Activity() {
 
     override fun onRequestPermissionsResult(requestCode: Int, permissions: Array<out String>, grantResults: IntArray) {
         super.onRequestPermissionsResult(requestCode, permissions, grantResults)
+        if (requestCode == 9 && !TermuxBridge.permitted(this) && !shouldShowRequestPermissionRationale(TermuxBridge.PERM)) {
+            try { startActivity(Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, android.net.Uri.parse("package:" + packageName))) } catch (e: Exception) {}
+        }
         if (requestCode == 7) {
             val ok = checkSelfPermission(Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED
             if (ok) {
@@ -767,6 +770,31 @@ class MainActivity : Activity() {
         @JavascriptInterface fun teamConfig(json: String) { try { Team.setConfig(this@MainActivity, json) } catch (e: Exception) {} }
 
         @JavascriptInterface fun skillsList(): String = Skills.listJson(this@MainActivity)
+        @JavascriptInterface fun termuxStatus(): String = TermuxBridge.statusJson(this@MainActivity)
+        @JavascriptInterface fun termuxGrant() {
+            runOnUiThread { try { requestPermissions(arrayOf(TermuxBridge.PERM), 9) } catch (e: Exception) {} }
+        }
+        @JavascriptInterface fun termuxOpen() {
+            runOnUiThread {
+                try {
+                    val li = packageManager.getLaunchIntentForPackage(TermuxBridge.PKG)
+                    if (li != null) startActivity(li)
+                    else startActivity(Intent(Intent.ACTION_VIEW, android.net.Uri.parse("https://f-droid.org/packages/com.termux/")))
+                } catch (e: Exception) {}
+            }
+        }
+        @JavascriptInterface fun termuxCopySetup(): String {
+            return try {
+                val cm = getSystemService(android.content.Context.CLIPBOARD_SERVICE) as android.content.ClipboardManager
+                cm.setPrimaryClip(android.content.ClipData.newPlainText("Termux setup", TermuxBridge.SETUP_CMD)); "copied"
+            } catch (e: Exception) { "Could not copy" }
+        }
+        @JavascriptInterface fun termuxTest() {
+            Thread {
+                val r = TermuxBridge.run(this@MainActivity, "echo hello from termux; uname -m; (pkg --version 2>/dev/null | head -1)", 25)
+                js("termuxTested(" + JSONObject.quote(r) + ")")
+            }.start()
+        }
         @JavascriptInterface fun vaultNames(): String = org.json.JSONArray(Vault.names(this@MainActivity)).toString()
         @JavascriptInterface fun vaultSet(name: String, value: String): String = Vault.put(this@MainActivity, name, value)
         @JavascriptInterface fun vaultDelete(name: String) { Vault.delete(this@MainActivity, name) }

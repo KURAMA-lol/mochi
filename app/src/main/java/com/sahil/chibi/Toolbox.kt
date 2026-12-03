@@ -39,15 +39,15 @@ object Toolbox {
             if (o.optString("note").isNotEmpty()) sb.append(" (").append(o.optString("note")).append(")")
             sb.append('\n')
         }
-        val bin = File(Shell.home(c), "bin").list()?.sorted() ?: emptyList()
-        if (bin.isNotEmpty()) sb.append("- scripts in ~/bin: ").append(bin.joinToString(", ")).append('\n')
         return sb.toString().trimEnd()
     }
 
     /** Shown in the system prompt on every run. */
     fun block(c: Context): String {
         val l = list(c)
-        val base = "\n\nYOUR TOOLBOX AND TERMINAL: shell_run works in your own folder, which keeps its files between chats. Your PATH includes ~/bin (shell scripts you save there run by name). Built in: skills add <link|owner/repo>, agent-browser <command>, pip install <pkg>, python -c, curl/wget (public links), which, toolbox. This Android phone has no npm, node, apt or native installers, so do not claim you installed those: say what is possible instead (agent_browser tool, pip, skills, scripts). Never say something is not installed without checking the list below or running toolbox."
-        return base + (if (l.isEmpty()) "\nInstalled so far: nothing." else "\nInstalled so far:\n" + l)
+        val ready = TermuxBridge.state(c) == "ready"
+        val base = if (ready) "\n\nYOUR TERMINAL: shell_run runs in Termux, a real Linux terminal on this phone (home " + TermuxBridge.HOME + "). pkg/apt, pip, npm, node, git, python, curl, ssh all work. Everything you install or save there stays for good and can be used again in any later chat; check with command -v <tool> or pkg list-installed before installing again, and never claim something is missing without checking. Scripts saved in ~/bin run by name. Long jobs: nohup sh -c '...' > ~/.nana/job.log 2>&1 & and read the log later. Also built in: skills add <link|owner/repo>, agent-browser <command>, toolbox."
+        else "\n\nYOUR TERMINAL: Termux is not ready (" + TermuxBridge.state(c) + "), so shell_run cannot run commands yet; it replies with the one step the user must do (Settings > Data > Terminal). Do not pretend anything was installed or run. Built in without Termux: skills add <link|owner/repo>, agent-browser <command>, py_run/pip_install for pure Python."
+        return base + (if (l.isEmpty()) "\nNoted so far: nothing." else "\nNoted so far (Nana's list, not the full Termux contents):\n" + l)
     }
 }

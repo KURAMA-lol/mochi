@@ -689,6 +689,23 @@ body.tmfs nav,body.tmfs #top,body.tmfs #dnav{visibility:hidden}
     <p class="mut" id="updMsg"></p>
     <p class="mut">The repo is private, so the app needs a token to see new builds. It stays on this phone only. Create one at GitHub > Settings > Developer settings > Fine-grained token, mochi repo only, Contents = Read-only. A popup shows when a new build is ready.</p>
   </div>
+  <h2>Terminal</h2>
+  <div class="card">
+    <p class="mu" style="margin-top:0">Nana's terminal is Termux, a real Linux on your phone. She can install anything there (pkg, pip, npm, git ...) and it stays for good, until you uninstall Termux or clear its data.</p>
+    <div class="setrow"><span>Termux<div class="mut" id="tmxState">...</div></span><button class="b ghost" onclick="Android.termuxOpen()">Open</button></div>
+    <div class="btns">
+      <button class="b" id="tmxGrant" onclick="Android.termuxGrant()" style="display:none">Allow Termux</button>
+      <button class="b ghost" onclick="tmxCopy()">Copy setup command</button>
+      <button class="b ghost" onclick="tmxTest()">Test</button>
+    </div>
+    <p class="mu" id="tmxMsg">Setup, once: install Termux (F-Droid or GitHub, not Play Store), open it, paste the copied command there, press Enter, then close and reopen Termux. Then tap Allow Termux and Test.</p>
+  </div>
+  <script>
+  function tmxLoad(){try{var s=JSON.parse(Android.termuxStatus());var m={missing:'Not installed',permission:'Installed, Nana needs permission',ready:'Installed and allowed'};vg('tmxState').textContent=m[s.state]||s.state;vg('tmxGrant').style.display=s.state=='permission'?'':'none';}catch(x){}}
+  function tmxCopy(){vg('tmxMsg').textContent=Android.termuxCopySetup()=='copied'?'Copied. Paste it in Termux and press Enter, then close and reopen Termux.':'Could not copy.';}
+  function tmxTest(){vg('tmxMsg').textContent='Testing...';Android.termuxTest();}
+  function termuxTested(r){vg('tmxMsg').textContent=r;tmxLoad();}
+  </script>
   <h2>Secrets</h2>
   <div class="card">
     <p class="mu" style="margin-top:0">Save a password or key once. Nana only sees its name and writes {{vault:name}}; the real text is put in on the phone, after you tap Allow. Stored encrypted with the phone's keystore.</p>
@@ -1341,7 +1358,7 @@ function tab(id){
   if (sec === 'route') renderRoute();
   if (sec === 'team') teamOpen();
   if (sec === 'chat') chOpen(); else if (window.CH && CH.timer) chStopPoll();
-  if (sec === 'data') { try { vtLoad(); rtLoad(); } catch (e) {} }
+  if (sec === 'data') { try { vtLoad(); rtLoad(); tmxLoad(); } catch (e) {} }
   if (sec === 'skills') skLoad();
   toggleMenu(false); buildDrawerNav();
   window.scrollTo(0,0);
