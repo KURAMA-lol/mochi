@@ -181,9 +181,10 @@ object NanaFiles {
         val to = a.optString("to", "chat").lowercase()
         val out = ArrayList<String>()
         if (to == "chat" || to == "both") {
-            val att = Att(f, f.name, Attach.guessMime(f.name), f.length())
-            Attach.loadThumbs(listOf(att))
-            out.add(if (ChatBus.post?.invoke(caption, listOf(att)) == true) "Shown in the chat." else "The chat window is not open, so it was not shown there.")
+            val copy = File(ChatStore.mediaDir(c), System.currentTimeMillis().toString() + "_" + f.name.replace(Regex("[^A-Za-z0-9._-]"), "_"))
+            f.copyTo(copy, true)
+            ChatStore.addMedia(c, caption, listOf(copy))
+            out.add("Shown in the chat.")
         }
         if (to == "telegram" || to == "both") out.add(tgSend(c, f, caption))
         out.joinToString(" ")

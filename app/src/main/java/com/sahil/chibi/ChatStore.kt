@@ -10,7 +10,12 @@ import java.util.concurrent.CopyOnWriteArrayList
  * read and write here, so every surface shows the same messages, the same busy state and the same working steps.
  */
 object ChatStore {
-    class M(val id: Int, val role: String, val text: String, val t: Long, val src: String)
+    class Media(val path: String, val name: String, val mime: String, val size: Long) {
+        val isImage get() = mime.startsWith("image/")
+        val isVideo get() = mime.startsWith("video/")
+    }
+    class M(val id: Int, val role: String, val text: String, val t: Long, val src: String, val media: List<Media> = emptyList())
+    class Approval(val id: Int, val what: String)
 
     /** One working step, kept for the app's steps card (the overlay draws the same steps in Timeline). */
     class Step(var title: String, var sub: String, var input: String, var result: String, var state: Int, var count: Int, var t0: Long, var ms: Long)
@@ -20,6 +25,47 @@ object ChatStore {
         fun onRun(on: Boolean, title: String, src: String, status: String) {}
         fun onEvent(kind: String, text: String) {}
         fun onCleared() {}
+    }
+
+    /** The provider the user picked for the next messages (null = Auto). Shared by the overlay chip and the app's model picker. */
+    @Volatile var pick: String? = null
+
+    /** Files the user attached in the app and has not sent yet. */
+    val pendingAtts = CopyOnWriteArrayList<Att>()
+
+    @Volatile var approval: Approval? = null; private set
+    @Volatile private var apLatch: java.util.concurrent.CountDownLatch? = null
+    @Volatile private var apAnswer = false
+    private var apSeq = 0
+
+    /** Allow / Deny for a run that started in the app: the app's Chat tab shows the card. Blocks the agent thread. */
+    fun askApproval(what: String): Boolean {
+        val l = java.util.concurrent.CountDownLatch(1)
+        apAnswer = false; apLatch = l; approval = Approval(++apSeq, what)
+        try { l.await(120, java.util.concurrent.TimeUnit.SECONDS) } catch (e: InterruptedException) {}
+        approval = null; apLatch = null
+        return apAnswer
+    }
+    fun answerApproval(ok: Boolean) { apAnswer = ok; apLatch?.countDown() }
+    fun cancelApproval() { apAnswer = false; apLatch?.countDown() }
+
+    fun mediaDir(c: Context): java.io.File = java.io.File(c.filesDir, "chat_media").apply { mkdirs() }
+
+    /** Key used in app URLs (https://nana.local/m/<key>), only for files in Nana's own folders. */
+    fun mediaKey(c: Context, f: java.io.File): String? {
+        val p = try { f.canonicalPath } catch (e: Exception) { return null }
+        val md = mediaDir(c).canonicalPath; val ad = Attach.dir(c).canonicalPath
+        return when {
+            p.startsWith(md + "/") -> "c/" + android.net.Uri.encode(p.substring(md.length + 1))
+            p.startsWith(ad + "/") -> "a/" + android.net.Uri.encode(p.substring(ad.length + 1))
+            else -> null
+        }
+    }
+    fun mediaFile(c: Context, key: String): java.io.File? {
+        val kind = key.substringBefore('/'); val name = android.net.Uri.decode(key.substringAfter('/'))
+        val base = (if (kind == "c") mediaDir(c) else if (kind == "a") Attach.dir(c) else return null).canonicalFile
+        val f = java.io.File(base, name).canonicalFile
+        return if (f.path.startsWith(base.path + "/") && f.isFile) f else null
     }
 
     private val msgs = ArrayList<M>()
@@ -57,7 +103,7 @@ object ChatStore {
                 } else {
                     for (i in 0 until a.length()) {
                         val o = a.getJSONObject(i)
-                        msgs.add(M(nextId++, o.optString("r"), o.optString("c"), o.optLong("t"), o.optString("s")))
+                        msgs.add(M(nextId++, o.optString("r"), o.optString("c"), o.optLong("t"), o.optString("s"), readMedia(o.optJSONArray("m"))))
                     }
                 }
             } catch (e: Exception) {}
@@ -68,6 +114,7 @@ object ChatStore {
     /** The agent has one event hook; it is ours, and the overlay's Timeline listens through it. */
     fun install() {
         Agent.onEvent = { k, t -> event(k, t) }
+        if (Agent.approver == null) Agent.approver = { what -> askApproval(what) }
     }
 
     fun addListener(l: Listener) { if (!listeners.contains(l)) listeners.add(l) }
@@ -77,16 +124,22 @@ object ChatStore {
         val c = app ?: return
         try {
             val a = JSONArray()
-            synchronized(msgs) { msgs.takeLast(80).forEach { a.put(JSONObject().put("r", it.role).put("c", it.text.take(8000)).put("t", it.t).put("s", it.src)) } }
+            synchronized(msgs) { msgs.takeLast(80).forEach { a.put(JSONObject().put("r", it.role).put("c", it.text.take(8000)).put("t", it.t).put("s", it.src).put("m", writeMedia(it.media))) } }
             prefs(c).edit().putString("h", a.toString()).apply()
         } catch (e: Exception) {}
     }
 
-    fun add(c: Context, role: String, text: String, src: String): M {
+    private fun readMedia(a: JSONArray?): List<Media> {
+        if (a == null) return emptyList()
+        return (0 until a.length()).mapNotNull { i -> val o = a.optJSONObject(i); if (o == null || !java.io.File(o.optString("p")).isFile) null else Media(o.optString("p"), o.optString("n"), o.optString("t"), o.optLong("z")) }
+    }
+    private fun writeMedia(l: List<Media>): JSONArray { val a = JSONArray(); l.forEach { a.put(JSONObject().put("p", it.path).put("n", it.name).put("t", it.mime).put("z", it.size)) }; return a }
+
+    fun add(c: Context, role: String, text: String, src: String, media: List<Media> = emptyList()): M {
         ensure(c)
         val m: M
         synchronized(msgs) {
-            m = M(nextId++, role, text, System.currentTimeMillis(), src)
+            m = M(nextId++, role, text, System.currentTimeMillis(), src, media)
             msgs.add(m)
             while (msgs.size > 100) msgs.removeAt(0)
         }
@@ -110,7 +163,7 @@ object ChatStore {
         synchronized(msgs) { msgs.clear() }
         prefs(c).edit().putString("h", "[]").apply()
         synchronized(steps) { steps.clear() }
-        running = false; runStatus = ""
+        running = false; runStatus = ""; cancelApproval()
         for (l in listeners) try { l.onCleared() } catch (e: Throwable) {}
     }
 
@@ -161,12 +214,24 @@ object ChatStore {
         }
     }
 
+    /** Puts a message with pictures, videos or files into the chat, on every surface. */
+    fun addMedia(c: Context, caption: String, files: List<java.io.File>, src: String = "bg"): M {
+        val ms = files.filter { it.isFile }.map { Media(it.absolutePath, it.name, Attach.guessMime(it.name), it.length()) }
+        return add(c, "assistant", caption, src, ms)
+    }
+
+    private fun mediaJson(c: Context, l: List<Media>): JSONArray {
+        val a = JSONArray()
+        for (m in l) a.put(JSONObject().put("name", m.name).put("mime", m.mime).put("size", m.size).put("key", mediaKey(c, java.io.File(m.path)) ?: ""))
+        return a
+    }
+
     /** JSON for the app's Chat tab: messages newer than `since`, the busy state and the steps of the current or last run. */
     fun stateJson(c: Context, since: Int): String {
         ensure(c)
         val a = JSONArray()
         synchronized(msgs) {
-            for (m in msgs) if (m.id > since) a.put(JSONObject().put("id", m.id).put("role", m.role).put("text", Attach.shown(m.text)).put("t", m.t).put("src", m.src))
+            for (m in msgs) if (m.id > since) a.put(JSONObject().put("id", m.id).put("role", m.role).put("text", Attach.shown(m.text)).put("t", m.t).put("src", m.src).put("media", mediaJson(c, m.media)))
         }
         val st = JSONArray()
         val now = System.currentTimeMillis()
@@ -177,7 +242,11 @@ object ChatStore {
         val last = synchronized(msgs) { msgs.lastOrNull()?.id ?: 0 }
         val run = JSONObject().put("on", running).put("title", runTitle).put("src", runSrc).put("status", runStatus)
             .put("ms", (if (running) now else runEnd) - runStart).put("steps", st).put("after", last)
-        return JSONObject().put("busy", running).put("run", run).put("msgs", a).put("last", last).toString()
+        val pend = JSONArray()
+        pendingAtts.forEach { pend.put(JSONObject().put("name", it.name).put("mime", it.mime).put("size", it.size).put("url", mediaKey(c, it.file) ?: "")) }
+        val ap = approval
+        return JSONObject().put("busy", running).put("run", run).put("msgs", a).put("last", last).put("pending", pend)
+            .put("approval", if (ap == null) JSONObject.NULL else JSONObject().put("id", ap.id).put("what", ap.what)).toString()
     }
 }
 

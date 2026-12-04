@@ -96,6 +96,13 @@ class AttachActivity : Activity() {
     }
 
     private fun done(atts: List<Att>) {
+        if (intent.getBooleanExtra("app", false)) {
+            // picked from the app's Chat tab: wait there as chips until the user sends
+            Attach.loadThumbs(atts)
+            ChatStore.pendingAtts.addAll(atts)
+            finish()
+            return
+        }
         try {
             startForegroundService(Attach.putExtras(Intent(this, CompanionService::class.java).setAction(CompanionService.ACT_ATTACH), atts))
         } catch (e: Exception) {}

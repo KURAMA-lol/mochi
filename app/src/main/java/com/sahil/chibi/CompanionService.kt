@@ -118,7 +118,9 @@ class CompanionService : Service() {
     private var listCol: LinearLayout? = null
     private var input: EditText? = null
     private var beamRow: BeamRow? = null
-    private var pickId: String? = null
+    private var pickId: String?
+        get() = ChatStore.pick
+        set(v) { ChatStore.pick = v }
     private var micBtn: android.widget.ImageView? = null
     private var typing: View? = null
     private var chipRow: View? = null
@@ -191,9 +193,14 @@ class CompanionService : Service() {
             main.post {
                 if (dead || listCol == null) return@post
                 val shown = Attach.shown(m.text)
-                addMsg(shown, m.role == "user", if (m.src == "bg") "follow-up" else null)
+                if (m.media.isEmpty()) addMsg(shown, m.role == "user", if (m.src == "bg") "follow-up" else null)
+                else {
+                    val atts = m.media.map { Att(java.io.File(it.path), it.name, it.mime, it.size) }
+                    Attach.loadThumbs(atts)
+                    addMsg(shown, m.role == "user", if (m.src == "bg") "follow-up" else null, emptyList(), atts)
+                }
                 chipRow?.visibility = View.GONE
-                if (m.role != "user" && !panelOpen) island?.peek(shown.replace("\n", " ").take(46))
+                if (m.role != "user" && !panelOpen) island?.peek((if (shown.isBlank() && m.media.isNotEmpty()) "Sent you " + m.media.first().name.substringAfter('_') else Rich.parse(shown).text.replace("\n", " ")).take(46))
             }
         }
         override fun onRun(on: Boolean, title: String, src: String, status: String) {
@@ -273,7 +280,7 @@ class CompanionService : Service() {
             registerReceiver(powerRx, f)
         } catch (ex: Exception) {}
         AgentBrowser.onUse = { main.post { showBrowserFloat() } }
-        Agent.approver = { what -> requestApproval(what) }
+        Agent.approver = { what -> if (ChatStore.running && ChatStore.runSrc == "app") ChatStore.askApproval(what) else requestApproval(what) }
         ChatStore.ensure(this); ChatStore.addListener(chatListener); ChatStore.install()
         // tiny-voca runs in a hidden page that needs a few seconds to start: start it now, not at the first sentence
         main.postDelayed({ try { if (!dead && Voice.engine(this) == "tiny") TinyVoca.warm(this) } catch (e: Throwable) {} }, 3500)
@@ -1268,6 +1275,11 @@ class CompanionService : Service() {
     private fun md(s: String): CharSequence = Md.render(s) { u -> openUrl(u) }
 
     private fun openUrl(u: String) {
+        if (u.startsWith(Rich.ASK)) {
+            val term = android.net.Uri.decode(u.removePrefix(Rich.ASK))
+            if (term.isNotBlank()) sendUserText("Tell me more about: " + term, false)
+            return
+        }
         if (u.startsWith(com.sahil.chibi.plugins.PluginManager.SETTINGS_LINK)) {
             try { startActivity(Intent(this, MainActivity::class.java).putExtra("open_plugins", true).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)); closePanel() } catch (ex: Exception) {}
             return
@@ -1487,7 +1499,14 @@ class CompanionService : Service() {
             }
         }
         if (history.isEmpty()) addMsg("Hi ${cfg.persona.userName}, what's up?", false, null)
-        else history.takeLast(16).forEach { addMsg(Attach.shown(it.content), it.role == "user", null) }
+        else ChatStore.all(this).takeLast(16).forEach { m ->
+            if (m.media.isEmpty()) addMsg(Attach.shown(m.text), m.role == "user", if (m.src == "bg") "follow-up" else null)
+            else {
+                val atts = m.media.map { Att(java.io.File(it.path), it.name, it.mime, it.size) }
+                Attach.loadThumbs(atts)
+                addMsg(Attach.shown(m.text), m.role == "user", null, emptyList(), atts)
+            }
+        }
         refreshPending()
         refreshBusy()
     }
@@ -1619,8 +1638,10 @@ class CompanionService : Service() {
         nextDecision = SystemClock.uptimeMillis() + 2000
     }
 
-    private fun addMsg(msg: String, user: Boolean, meta: String?, thumbs: List<android.graphics.Bitmap> = emptyList(), files: List<Att> = emptyList()) {
+    private fun addMsg(msg0: String, user: Boolean, meta: String?, thumbs: List<android.graphics.Bitmap> = emptyList(), files: List<Att> = emptyList()) {
         val col = listCol ?: return
+        val parsed = if (user) Rich.Parsed(msg0, emptyList()) else Rich.parse(msg0)
+        val msg = parsed.text
         val box = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
         val stamp = java.text.SimpleDateFormat("h:mm a", Locale.getDefault()).format(java.util.Date())
         val info = LinearLayout(this).apply {
@@ -1694,6 +1715,23 @@ class CompanionService : Service() {
             })
         }
         if (msg.isNotBlank() || (thumbs.isEmpty() && files.isEmpty())) box.addView(t)
+        if (parsed.btns.isNotEmpty()) {
+            val hs = android.widget.HorizontalScrollView(this).apply { isHorizontalScrollBarEnabled = false; overScrollMode = View.OVER_SCROLL_NEVER }
+            val rowB = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; setPadding(0, dp(6), 0, dp(2)) }
+            for (b in parsed.btns) {
+                rowB.addView(TextView(this).apply {
+                    text = (if (b.open) "\u2197 " else "") + b.label
+                    textSize = 13f; setTextColor(Theme.ac2)
+                    setPadding(dp(13), dp(7), dp(13), dp(7))
+                    background = glass(0x14FFFFFF, Theme.alpha(Theme.ac, 0x77), 16)
+                    setOnClickListener {
+                        if (b.open) openUrl(b.value) else { hs.visibility = View.GONE; sendUserText(b.value, false) }
+                    }
+                }, LinearLayout.LayoutParams(LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT).apply { rightMargin = dp(6) })
+            }
+            hs.addView(rowB)
+            box.addView(hs)
+        }
         box.addView(info)
         col.addView(box, LinearLayout.LayoutParams(
             LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT

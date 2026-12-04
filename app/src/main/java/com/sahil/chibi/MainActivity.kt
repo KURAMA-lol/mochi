@@ -183,6 +183,37 @@ class MainActivity : Activity() {
                 return true
             }
         }
+        web.webViewClient = object : android.webkit.WebViewClient() {
+            // Nana's pictures, videos and files in the chat: https://nana.local/m/<key>, only from her own folders
+            override fun shouldInterceptRequest(view: WebView?, req: android.webkit.WebResourceRequest?): android.webkit.WebResourceResponse? {
+                val u = req?.url ?: return null
+                if (u.host != "nana.local" || !(u.path ?: "").startsWith("/m/")) return null
+                val f = ChatStore.mediaFile(this@MainActivity, (u.encodedPath ?: "").removePrefix("/m/")) ?: return android.webkit.WebResourceResponse("text/plain", "utf-8", 404, "Not found", emptyMap(), java.io.ByteArrayInputStream(ByteArray(0)))
+                val mime = Attach.guessMime(f.name)
+                val len = f.length()
+                val rng = req.requestHeaders?.get("Range")
+                val m = if (rng != null) Regex("bytes=(\\d*)-(\\d*)").find(rng) else null
+                if (m != null) {
+                    val a = m.groupValues[1].toLongOrNull() ?: 0L
+                    val b = (m.groupValues[2].toLongOrNull() ?: (len - 1)).coerceAtMost(len - 1)
+                    if (a <= b) {
+                        val ins = java.io.FileInputStream(f); ins.skip(a)
+                        var left = b - a + 1
+                        val lim = object : java.io.FilterInputStream(ins) {
+                            override fun read(): Int { if (left <= 0) return -1; val r = super.read(); if (r >= 0) left--; return r }
+                            override fun read(buf: ByteArray, off: Int, n: Int): Int { if (left <= 0) return -1; val r = super.read(buf, off, minOf(n.toLong(), left).toInt()); if (r > 0) left -= r; return r }
+                        }
+                        return android.webkit.WebResourceResponse(mime, null, 206, "Partial Content", mapOf("Content-Range" to "bytes $a-$b/$len", "Content-Length" to (b - a + 1).toString(), "Accept-Ranges" to "bytes"), lim)
+                    }
+                }
+                return android.webkit.WebResourceResponse(mime, null, 200, "OK", mapOf("Content-Length" to len.toString(), "Accept-Ranges" to "bytes"), java.io.FileInputStream(f))
+            }
+            override fun shouldOverrideUrlLoading(view: WebView?, req: android.webkit.WebResourceRequest?): Boolean {
+                val u = req?.url ?: return false
+                if (u.scheme == "http" || u.scheme == "https") { try { startActivity(Intent(Intent.ACTION_VIEW, u).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)) } catch (e: Exception) {}; return true }
+                return false
+            }
+        }
         web.setBackgroundColor(0)
         web.addJavascriptInterface(Bridge(), "Android")
         buildUi()
@@ -373,6 +404,41 @@ class MainActivity : Activity() {
             }
         }
         web.evaluateJavascript("window.refreshStatus && refreshStatus()", null)
+    }
+
+    private var micSr: android.speech.SpeechRecognizer? = null
+    private fun stopChatMic() { try { micSr?.cancel(); micSr?.destroy() } catch (e: Throwable) {}; micSr = null }
+    private fun startChatMic() {
+        if (checkSelfPermission(Manifest.permission.RECORD_AUDIO) != PackageManager.PERMISSION_GRANTED) {
+            requestPermissions(arrayOf(Manifest.permission.RECORD_AUDIO), 7); js("window.chMic && chMic(2,'Allow the microphone, then tap the mic again')"); return
+        }
+        if (!android.speech.SpeechRecognizer.isRecognitionAvailable(this)) { js("window.chMic && chMic(2,'No speech recognizer on this phone')"); return }
+        stopChatMic()
+        val sr = android.speech.SpeechRecognizer.createSpeechRecognizer(this)
+        sr.setRecognitionListener(object : android.speech.RecognitionListener {
+            override fun onReadyForSpeech(p: Bundle?) { js("window.chMic && chMic(3,'')") }
+            override fun onBeginningOfSpeech() {}
+            override fun onRmsChanged(v: Float) {}
+            override fun onBufferReceived(b: ByteArray?) {}
+            override fun onEndOfSpeech() {}
+            override fun onError(e: Int) { stopChatMic(); js("window.chMic && chMic(2,'" + (if (e == 7 || e == 6) "Did not catch that" else "Mic error " + e) + "')") }
+            override fun onResults(r: Bundle?) {
+                val t = r?.getStringArrayList(android.speech.SpeechRecognizer.RESULTS_RECOGNITION)?.firstOrNull() ?: ""
+                stopChatMic(); js("window.chMic && chMic(1," + JSONObject.quote(t) + ")")
+            }
+            override fun onPartialResults(r: Bundle?) {
+                val t = r?.getStringArrayList(android.speech.SpeechRecognizer.RESULTS_RECOGNITION)?.firstOrNull() ?: return
+                js("window.chMic && chMic(0," + JSONObject.quote(t) + ")")
+            }
+            override fun onEvent(t: Int, p: Bundle?) {}
+        })
+        micSr = sr
+        try {
+            sr.startListening(Intent(android.speech.RecognizerIntent.ACTION_RECOGNIZE_SPEECH)
+                .putExtra(android.speech.RecognizerIntent.EXTRA_LANGUAGE_MODEL, android.speech.RecognizerIntent.LANGUAGE_MODEL_FREE_FORM)
+                .putExtra(android.speech.RecognizerIntent.EXTRA_LANGUAGE, ConfigStore.load(this).persona.voiceLang)
+                .putExtra(android.speech.RecognizerIntent.EXTRA_PARTIAL_RESULTS, true))
+        } catch (e: Throwable) { stopChatMic(); js("window.chMic && chMic(2,'Could not start the mic')") }
     }
 
     private var pendingCloneName = ""
@@ -754,6 +820,39 @@ class MainActivity : Activity() {
         @JavascriptInterface fun chatSend(text: String) { AppChat.send(this@MainActivity, text) }
         @JavascriptInterface fun chatStop() { AppChat.stop() }
         @JavascriptInterface fun chatClear() { AppChat.clear(this@MainActivity) }
+        @JavascriptInterface fun chatApprove(ok: Boolean) { ChatStore.answerApproval(ok) }
+        @JavascriptInterface fun chatModels(): String {
+            val conf = ConfigStore.load(this@MainActivity)
+            val a = JSONArray()
+            conf.providers.filter { it.usable() }.forEach { a.put(JSONObject().put("id", it.id).put("name", it.name)) }
+            return JSONObject().put("list", a).put("pick", ChatStore.pick ?: "").toString()
+        }
+        @JavascriptInterface fun chatPick(id: String) { ChatStore.pick = id.ifEmpty { null } }
+        @JavascriptInterface fun chatAttach(mode: String) {
+            try { startActivity(Intent(this@MainActivity, AttachActivity::class.java).putExtra("mode", mode).putExtra("app", true)) } catch (e: Throwable) {}
+        }
+        @JavascriptInterface fun chatUnattach(i: Int) { try { ChatStore.pendingAtts.removeAt(i) } catch (e: Throwable) {} }
+        @JavascriptInterface fun chatSaveMedia(key: String, open: Boolean) {
+            Thread {
+                val f = ChatStore.mediaFile(this@MainActivity, key)
+                if (f == null) { runOnUiThread { Toast.makeText(this@MainActivity, "File is gone", Toast.LENGTH_SHORT).show() }; return@Thread }
+                val mime = Attach.guessMime(f.name)
+                try {
+                    val v = android.content.ContentValues().apply {
+                        put(android.provider.MediaStore.Downloads.DISPLAY_NAME, f.name)
+                        put(android.provider.MediaStore.Downloads.MIME_TYPE, mime)
+                        put(android.provider.MediaStore.Downloads.RELATIVE_PATH, android.os.Environment.DIRECTORY_DOWNLOADS + "/Nana")
+                    }
+                    val uri = contentResolver.insert(android.provider.MediaStore.Downloads.EXTERNAL_CONTENT_URI, v)
+                    if (uri != null) contentResolver.openOutputStream(uri)?.use { o -> f.inputStream().use { it.copyTo(o) } }
+                    runOnUiThread {
+                        if (open && uri != null) { try { startActivity(Intent(Intent.ACTION_VIEW).setDataAndType(uri, mime).addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)) } catch (e: Exception) { Toast.makeText(this@MainActivity, "Saved in Downloads/Nana", Toast.LENGTH_SHORT).show() } }
+                        else Toast.makeText(this@MainActivity, "Saved in Downloads/Nana", Toast.LENGTH_SHORT).show()
+                    }
+                } catch (e: Exception) { runOnUiThread { Toast.makeText(this@MainActivity, "Could not save it", Toast.LENGTH_SHORT).show() } }
+            }.start()
+        }
+        @JavascriptInterface fun chatMic(on: Boolean) { runOnUiThread { if (on) startChatMic() else stopChatMic() } }
 
         @JavascriptInterface fun connList(): String = Connect.json(this@MainActivity)
 
