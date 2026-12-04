@@ -156,6 +156,7 @@ object ChatStore {
                 "ok", "fail" -> lastStep?.let {
                     it.state = if (kind == "ok") 2 else 3; it.ms = now - it.t0; it.result = text.take(4000)
                 }
+                else -> {}
             }
         }
     }
