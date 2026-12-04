@@ -96,7 +96,21 @@ class Timeline(ctx: Context, private val request: String) : LinearLayout(ctx) {
             right.addView(head); right.addView(sub); right.addView(det)
             box.addView(left, lp(LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.MATCH_PARENT))
             box.addView(right, lp(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f))
-            box.setOnClickListener { open = !open; refresh() }
+            box.setOnClickListener {
+                open = !open; refresh()
+                val dm = context.resources.displayMetrics.heightPixels
+                scroll.maxH = (dm * (if (open) 0.62f else 0.40f)).toInt()
+                scroll.requestLayout()
+                if (open) scroll.post { scroll.smoothScrollTo(0, (box.top - dp(4)).coerceAtLeast(0)) }
+            }
+            box.setOnLongClickListener {
+                try {
+                    val cm = context.getSystemService(android.content.Context.CLIPBOARD_SERVICE) as android.content.ClipboardManager
+                    cm.setPrimaryClip(android.content.ClipData.newPlainText("step", title + "\n" + input + "\n" + result))
+                    android.widget.Toast.makeText(context, "Step copied", android.widget.Toast.LENGTH_SHORT).show()
+                } catch (e: Exception) {}
+                true
+            }
             refresh()
         }
 
@@ -122,11 +136,11 @@ class Timeline(ctx: Context, private val request: String) : LinearLayout(ctx) {
     private fun fmt(ms: Long) = if (ms < 1000) "${ms}ms" else String.format(java.util.Locale.US, "%.1fs", ms / 1000.0)
 
     private val header = TextView(ctx).apply { textSize = 11.5f; setTextColor(0xAAF2F3F5.toInt()); setPadding(0, 0, 0, dp(8)) }
-    private class MaxScroll(ctx: Context, private val maxH: Int) : ScrollView(ctx) {
+    private class MaxScroll(ctx: Context, var maxH: Int) : ScrollView(ctx) {
         override fun onMeasure(w: Int, h: Int) { super.onMeasure(w, MeasureSpec.makeMeasureSpec(maxH, MeasureSpec.AT_MOST)) }
     }
     private val rowsBox = LinearLayout(ctx).apply { orientation = LinearLayout.VERTICAL }
-    private val scroll = MaxScroll(ctx, (260 * ctx.resources.displayMetrics.density).toInt()).apply {
+    private val scroll = MaxScroll(ctx, (ctx.resources.displayMetrics.heightPixels * 0.40f).toInt()).apply {
         isVerticalScrollBarEnabled = false
         overScrollMode = View.OVER_SCROLL_NEVER
         addView(rowsBox)
@@ -163,7 +177,7 @@ class Timeline(ctx: Context, private val request: String) : LinearLayout(ctx) {
         addView(header)
         addView(scroll)
         scroll.setOnTouchListener { v, e ->
-            if (e.action == MotionEvent.ACTION_DOWN || e.action == MotionEvent.ACTION_MOVE) { lastTouch = SystemClock.uptimeMillis(); v.parent?.requestDisallowInterceptTouchEvent(true) }
+            if (e.action == MotionEvent.ACTION_DOWN || e.action == MotionEvent.ACTION_MOVE) { lastTouch = SystemClock.uptimeMillis(); if (scroll.canScrollVertically(1) || scroll.canScrollVertically(-1)) v.parent?.requestDisallowInterceptTouchEvent(true) }
             false
         }
         val r0 = Row("Request received", 2).apply { detail = request.take(400) }
@@ -185,55 +199,9 @@ class Timeline(ctx: Context, private val request: String) : LinearLayout(ctx) {
         order.add(i, row); rowsBox.addView(row.box, i); fixLines()
     }
 
-    private fun label(name: String): String {
-        val n = name.lowercase()
-        return when {
-            n == "agent_browser" -> "Browser"
-            n.contains("shell") -> "Running a command"
-            n.contains("py_run") -> "Running Python"
-            n.contains("pip") -> "Installing a package"
-            n.contains("skill") -> "Using a skill"
-            n.contains("vault") -> "Using a saved secret"
-            n.contains("search") -> "Searching the web"
-            n.contains("screen_read") -> "Reading the screen"
-            n.contains("read") -> "Reading the page"
-            n.contains("tap") || n.contains("click") -> "Tapping on screen"
-            n.contains("type") -> "Typing"
-            n.contains("scroll") -> "Scrolling"
-            n.contains("launch") -> "Opening an app"
-            n.contains("open") || n.contains("url") -> "Opening a page"
-            n.contains("alarm") || n.contains("timer") || n.contains("remind") -> "Setting it up"
-            n.contains("status") -> "Checking phone status"
-            n.contains("dial") || n.contains("call") -> "Preparing the call"
-            else -> name.replace('_', ' ').replaceFirstChar { it.uppercase() }
-        }
-    }
-
-    private fun prettyArgs(raw: String): String {
-        val o = try { org.json.JSONObject(raw) } catch (e: Exception) { return raw.take(300) }
-        val sb = StringBuilder()
-        val it = o.keys()
-        while (it.hasNext()) { val k = it.next(); sb.append(k).append(": ").append(o.opt(k).toString().take(200)).append('\n') }
-        return sb.toString().trim()
-    }
-
-    private fun subOf(name: String, raw: String): String {
-        val o = try { org.json.JSONObject(raw) } catch (e: Exception) { return "" }
-        val u = o.optString("url")
-        return when {
-            name == "agent_browser" -> o.optString("command").substringAfter(' ', "").take(60)
-            u.isNotEmpty() -> try { val x = java.net.URI(if (u.startsWith("http")) u else "https://" + u); ((x.host ?: u) + (x.path ?: "").let { p -> if (p.length > 1) p.take(26) else "" }).take(52) } catch (e: Exception) { u.take(52) }
-            o.has("command") -> o.optString("command").take(60)
-            o.has("query") -> o.optString("query").take(60)
-            o.optString("text").isNotEmpty() -> "\"" + o.optString("text").take(44) + "\""
-            o.optString("source").isNotEmpty() -> o.optString("source").take(52)
-            o.optString("name").isNotEmpty() -> o.optString("name").take(44)
-            o.has("id") -> "element " + o.optInt("id")
-            o.optString("direction").isNotEmpty() -> o.optString("direction")
-            o.optString("key").isNotEmpty() -> o.optString("key")
-            else -> ""
-        }
-    }
+    private fun label(name: String) = StepFmt.label(name)
+    private fun prettyArgs(raw: String) = StepFmt.args(raw)
+    private fun subOf(name: String, raw: String) = StepFmt.sub(name, raw)
 
     fun stepCount() = tools
 
@@ -264,7 +232,7 @@ class Timeline(ctx: Context, private val request: String) : LinearLayout(ctx) {
                     follow()
                 } else {
                     val row = Row(title, 1)
-                    row.subText = subT; row.input = prettyArgs(traw).take(500); row.t0 = now
+                    row.subText = subT; row.input = prettyArgs(traw).take(1500); row.t0 = now
                     row.refresh()
                     insertBefore(row, analyse ?: prep)
                     lastTool = row; tools++
@@ -273,7 +241,7 @@ class Timeline(ctx: Context, private val request: String) : LinearLayout(ctx) {
             }
             "ok", "fail" -> lastTool?.let {
                 it.state = if (kind == "ok") 2 else 3; it.ms = now - it.t0
-                it.result = text.take(600)
+                it.result = text.take(4000)
                 if (kind != "ok") it.note = text.take(90)
                 it.refresh()
                 follow()

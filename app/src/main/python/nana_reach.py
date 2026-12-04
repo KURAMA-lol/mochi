@@ -112,17 +112,19 @@ def _relax_symlink_check(home):
         return
     import stat
     from agent_reach.utils import paths
-    base = os.path.abspath(home)
+    def norm(p):
+        p = os.path.abspath(p)
+        return re.sub(r"^/data/user/\d+/", "/data/data/", p)
 
     def check(path, label="path"):
         target = os.fspath(path)
-        absolute = os.path.abspath(target)
-        # /data/user/N/<pkg> is the same folder as /data/data/<pkg>
-        absolute = re.sub(r"^/data/user/\d+/", "/data/data/", absolute)
-        if absolute != base and not absolute.startswith(base + os.sep):
+        absolute = norm(target)
+        m = re.match(r"^(/data/data/[^/]+)(/.*)?$", absolute)
+        if not m:
             return paths._orig_check(path, label)
-        cur = base
-        for part in absolute[len(base):].split(os.sep):
+        # Android: everything up to /data/data/<pkg> is system plumbing (symlinked). Only check below it.
+        cur = m.group(1)
+        for part in (m.group(2) or "").split(os.sep):
             if not part:
                 continue
             cur = os.path.join(cur, part)
@@ -132,7 +134,7 @@ def _relax_symlink_check(home):
                 continue
             if stat.S_ISLNK(mode):
                 raise paths.PrivatePathError("symlink not allowed: " + cur)
-        return type(path)(path) if not isinstance(path, str) else __import__("pathlib").Path(path)
+        return __import__("pathlib").Path(target)
 
     paths._orig_check = paths.ensure_no_symlink_path
     paths.ensure_no_symlink_path = check

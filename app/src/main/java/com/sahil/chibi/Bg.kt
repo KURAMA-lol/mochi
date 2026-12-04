@@ -59,6 +59,7 @@ object Bg {
         Thread { loopTasks(ctx, my) }.also { it.isDaemon = true }.start()
         Thread { loopTelegram(ctx, my) }.also { it.isDaemon = true }.start()
         Thread { loopBrain(ctx, my) }.also { it.isDaemon = true }.start()
+        try { BgJobs.resume(ctx) } catch (e: Throwable) {}
     }
 
     fun stop() { synchronized(this) { gen++; started = false } }
@@ -67,7 +68,7 @@ object Bg {
     fun wanted(c: Context): Boolean {
         val tg = TelegramPlugin.isConnected(c) && TelegramPlugin.autoOn(c) && SecureStore.meta(c, "brain_tg") != "1"
         val br = BrainPlugin.isConnected(c) && BrainPlugin.runTasks(c)
-        return tg || br || listTasks(c).isNotEmpty()
+        return tg || br || listTasks(c).isNotEmpty() || BgJobs.list(c).isNotEmpty()
     }
 
     private fun alive(my: Int) = started && gen == my
@@ -78,11 +79,11 @@ object Bg {
     private fun load(c: Context): JSONArray = try { JSONArray(prefs(c).getString("tasks", "[]")) } catch (e: Exception) { JSONArray() }
     private fun save(c: Context, a: JSONArray) { prefs(c).edit().putString("tasks", a.toString()).apply() }
 
-    @Synchronized fun addTask(c: Context, prompt: String, at: Long, repeat: String, deliver: String): String {
+    @Synchronized fun addTask(c: Context, prompt: String, at: Long, repeat: String, deliver: String, watch: Boolean = false): String {
         val a = load(c)
         if (a.length() >= 50) return ""
         val id = java.lang.Long.toString(System.currentTimeMillis() % 100000000L, 36)
-        a.put(JSONObject().put("id", id).put("prompt", prompt).put("at", at).put("repeat", repeat).put("deliver", deliver).put("tries", 0))
+        a.put(JSONObject().put("id", id).put("prompt", prompt).put("at", at).put("repeat", repeat).put("deliver", deliver).put("tries", 0).put("watch", watch))
         save(c, a)
         return id
     }
@@ -106,13 +107,20 @@ object Bg {
         return listTasks(c).firstOrNull { it.optLong("at") <= now }
     }
 
-    @Synchronized private fun finish(c: Context, id: String, ok: Boolean) {
+    @Synchronized private fun finish(c: Context, id: String, ok: Boolean, stop: Boolean = false) {
         val a = load(c)
         val out = JSONArray()
         for (i in 0 until a.length()) {
             val o = a.getJSONObject(i)
             if (o.optString("id") != id) { out.put(o); continue }
-            val step = when (o.optString("repeat")) { "daily" -> 86400000L; "weekly" -> 7 * 86400000L; else -> 0L }
+            val rp = o.optString("repeat")
+            val step = if (stop) 0L else when {
+                rp == "daily" -> 86400000L
+                rp == "weekly" -> 7 * 86400000L
+                rp.startsWith("every:") -> (rp.substringAfter(':').toLongOrNull() ?: 0L).coerceIn(1L, 1440L) * 60000L
+                else -> 0L
+            }
+            if (stop) continue
             if (ok && step > 0) {
                 var n = o.optLong("at")
                 while (n <= System.currentTimeMillis()) n += step
@@ -158,9 +166,35 @@ object Bg {
     private fun deliver(c: Context, how: String, text: String) {
         when (how) {
             "none" -> {}
+            "chat" -> { ChatStore.add(c, "assistant", text, "bg"); notify(c, "Nana", text) }
             "telegram" -> if (!TelegramPlugin.sendOwner(c, text)) notify(c, "Nana", text)
             else -> notify(c, "Nana", text)
         }
+    }
+
+    private const val BG_RULE = "BACKGROUND RUN: the user is not looking at the screen and cannot answer or approve anything. Use only safe, read-style tools; if something needs the user's approval, say so in your result instead of trying. Reply as Nana in your own voice, short, with the result only."
+    private fun watchPrompt(p: String) = "Watch task, the user asked you to keep an eye on this: " + p + "\nCheck it now with your tools. If nothing new happened and the condition is not met yet, reply with exactly NOTHING_NEW. If it is finished or the condition is met, reply with DONE: followed by your message to the user. If something worth telling happened but the watch should continue, reply with just your message."
+
+    /** Called when a background job ends: Nana tells the user in the chat, in her own words. */
+    fun followUp(c: Context, label: String, outcome: String) {
+        Thread {
+            val ctxMsgs = ChatStore.history(c, 6).dropWhile { it.role != "user" }
+            val p = "A background job you started for the user has finished. Job: " + label + "\nOutcome:\n" + outcome.take(3500) + "\nTell the user what happened in your own voice, short and clear: success or failure, and the result they care about. Do not start new work unless it is needed."
+            val ans = runPrompt(c, ctxMsgs + Msg("user", p), BG_RULE)
+            deliver(c, "chat", ans ?: ("Job finished: " + label + "\n" + outcome.take(600)))
+        }.also { it.isDaemon = true }.start()
+    }
+
+    /** What is running or scheduled, for her prompt, so she answers status questions from facts. */
+    fun liveBlock(c: Context): String {
+        val tasks = listTasks(c); val jobs = BgJobs.list(c)
+        val sb = StringBuilder("\n\nFOLLOW-UPS: if you say you will check, watch, wait for or tell the user about something later, you MUST schedule it in the same turn: task_schedule with watch=true (for 'keep an eye on', repeat every:N minutes) or once with minutes, or job_start for a long Termux command. Never say \"checking now\" or \"I'll let you know\" without a tool call that makes it true; if you cannot schedule it, say so. When a job finishes you are told automatically and you message the user yourself. For a status question, answer from the lists below or run a tool, do not guess.")
+        if (tasks.isEmpty() && jobs.isEmpty()) sb.append("\nNothing is scheduled or running right now.")
+        else {
+            if (jobs.isNotEmpty()) sb.append("\nRunning Termux jobs:\n").append(jobs.joinToString("\n") { "- " + it.optString("id") + " " + it.optString("label") + " (started " + ((System.currentTimeMillis() - it.optLong("start")) / 60000) + " min ago)" })
+            if (tasks.isNotEmpty()) sb.append("\nScheduled tasks:\n").append(tasks.joinToString("\n") { "- " + it.optString("id") + " " + (if (it.optBoolean("watch")) "[watch] " else "") + it.optString("prompt").take(70) + " (" + it.optString("repeat").ifEmpty { "once" } + ")" })
+        }
+        return sb.toString()
     }
 
     private fun taskPrompt(p: String) = "Scheduled task, the user asked for this earlier. Do it now and answer with the result only: " + p
@@ -171,10 +205,21 @@ object Bg {
             try {
                 val t = nextDue(c)
                 if (t != null) {
-                    val ans = runPrompt(c, listOf(Msg("user", taskPrompt(t.optString("prompt")))))
-                    if (ans != null) deliver(c, t.optString("deliver", "notify"), ans)
-                    else if (t.optInt("tries") >= 2) notify(c, "Nana: task failed", t.optString("prompt").take(80) + " (" + lastError + ")")
-                    finish(c, t.optString("id"), ans != null)
+                    val watch = t.optBoolean("watch")
+                    val ctxMsgs = ChatStore.history(c, 6).dropWhile { it.role != "user" }
+                    val ans = runPrompt(c, ctxMsgs + Msg("user", if (watch) watchPrompt(t.optString("prompt")) else taskPrompt(t.optString("prompt"))), BG_RULE)
+                    var stopIt = false
+                    if (ans != null) {
+                        val a1 = ans.trim()
+                        if (watch && a1.startsWith("NOTHING_NEW", true)) {
+                            // nothing to report: stay quiet and look again later
+                        } else if (watch && a1.startsWith("DONE", true)) {
+                            stopIt = true
+                            deliver(c, t.optString("deliver", "chat"), a1.removePrefix("DONE:").removePrefix("DONE").trim().ifEmpty { "Done: " + t.optString("prompt").take(80) })
+                        } else deliver(c, t.optString("deliver", "chat"), a1)
+                    }
+                    else if (t.optInt("tries") >= 2) deliver(c, "chat", "Task failed: " + t.optString("prompt").take(80) + " (" + lastError + ")")
+                    finish(c, t.optString("id"), ans != null, stopIt)
                     continue
                 }
             } catch (e: Exception) {}
@@ -281,21 +326,34 @@ object BgTools {
         done = true
         ToolRegistry.register(ToolDef(
             "task_schedule",
-            "Schedule a background job on this phone. At that time Nana does the prompt like a normal request (she can use tools) and sends the result. Give minutes, or at (HH:mm) with an optional date (YYYY-MM-DD). Only when the user asked.",
+            "Schedule a background job or a watch on this phone. At that time Nana does the prompt like a normal request (she can use tools) and posts the result in the chat and as a notification. Give minutes, or at (HH:mm) with an optional date (YYYY-MM-DD). For 'keep an eye on X' / 'tell me when X': set watch=true and every_minutes (e.g. 10); she checks quietly each time and only speaks when something happened or it is done, then the watch ends. Use it whenever you promise to check or report later.",
             listOf(ParamSpec("prompt", "string", true), ParamSpec("minutes", "int"), ParamSpec("at", "string"), ParamSpec("date", "string"),
-                ParamSpec("repeat", "string", false, listOf("daily", "weekly")), ParamSpec("deliver", "string", false, listOf("telegram", "notify", "none"))),
+                ParamSpec("repeat", "string", false, listOf("daily", "weekly")), ParamSpec("every_minutes", "int"), ParamSpec("watch", "bool"), ParamSpec("deliver", "string", false, listOf("chat", "telegram", "notify", "none"))),
             false, false, false, false
         ) { c, a ->
             val p = a.optString("prompt").trim().take(1500)
             if (p.isEmpty()) return@ToolDef "Error: say what the task should do."
             val at = BgTime.parse(a) ?: return@ToolDef "Error: give when: minutes, or at (HH:mm) with an optional date (YYYY-MM-DD)."
             val tgOk = TelegramPlugin.isConnected(c) && TelegramPlugin.owner(c).isNotEmpty()
-            var how = a.optString("deliver").ifEmpty { if (tgOk) "telegram" else "notify" }
-            if (how == "telegram" && !tgOk) how = "notify"
-            val id = Bg.addTask(c, p, at, a.optString("repeat"), how)
+            var how = a.optString("deliver").ifEmpty { "chat" }
+            if (how == "telegram" && !tgOk) how = "chat"
+            val ev = a.optInt("every_minutes", 0)
+            val rep = if (ev > 0) "every:" + ev.coerceIn(1, 1440) else a.optString("repeat")
+            val id = Bg.addTask(c, p, at, rep, how, a.optBoolean("watch", false))
             BgService.ensure(c)
-            if (id.isEmpty()) "Error: too many tasks already." else "Scheduled (id $id) for " + fmt(at) + ", result by $how. Nana has to be running on the phone."
+            if (id.isEmpty()) "Error: too many tasks already." else "Scheduled (id $id) for " + fmt(at) + (if (a.optBoolean("watch", false)) ", watching" + (if (ev > 0) " every $ev min" else "") else "") + ", result in $how. Tell the user in one line that you set it."
         })
+        ToolRegistry.register(ToolDef(
+            "job_start",
+            "Start a long command in Termux in the background and get a message in the chat when it ends (success or failure, with the result). Use for installs, downloads, builds, scrapes, anything over a minute. job_start{command, label, max_minutes (default 60)}.",
+            listOf(ParamSpec("command", "string", true), ParamSpec("label", "string"), ParamSpec("max_minutes", "int")),
+            true, false, false, false
+        ) { c, a -> BgJobs.start(c, a.optString("command"), a.optString("label"), a.optInt("max_minutes", 60)) })
+        ToolRegistry.register(ToolDef("job_list", "List the running background Termux jobs.", emptyList(), false, true, false, false) { c, _ ->
+            val l = BgJobs.list(c)
+            if (l.isEmpty()) "No background jobs running." else l.joinToString("\n") { it.optString("id") + " | " + it.optString("label") + " | " + ((System.currentTimeMillis() - it.optLong("start")) / 60000) + " min" }
+        })
+        ToolRegistry.register(ToolDef("job_cancel", "Stop watching a background job (and kill it) by id.", listOf(ParamSpec("id", "string", true)), false, false, false, false) { c, a -> BgJobs.cancel(c, a.optString("id").trim()) })
         ToolRegistry.register(ToolDef("task_list", "List the background tasks scheduled on this phone.", emptyList(), false, true, false, false) { c, _ ->
             val l = Bg.listTasks(c)
             if (l.isEmpty()) "No tasks scheduled on this phone." else l.joinToString("\n") { it.optString("id") + " | " + fmt(it.optLong("at")) + " | " + it.optString("repeat").ifEmpty { "once" } + " | " + it.optString("prompt").take(60) }
@@ -304,5 +362,77 @@ object BgTools {
             val n = Bg.cancelTasks(c, a.optString("id").trim())
             if (n > 0) "Cancelled $n." else "No task with that id."
         })
+    }
+}
+
+/** Long Termux commands that Nana started: they run detached in Termux and a watcher tells the user in the chat when they end. */
+object BgJobs {
+    private fun prefs(c: Context) = c.getSharedPreferences("bg", Context.MODE_PRIVATE)
+    private fun load(c: Context): JSONArray = try { JSONArray(prefs(c).getString("jobs", "[]")) } catch (e: Exception) { JSONArray() }
+    private fun save(c: Context, a: JSONArray) { prefs(c).edit().putString("jobs", a.toString()).apply() }
+    private val watching = java.util.concurrent.ConcurrentHashMap<String, Boolean>()
+
+    @Synchronized fun list(c: Context): List<JSONObject> { val a = load(c); return (0 until a.length()).map { a.getJSONObject(it) } }
+    @Synchronized private fun put(c: Context, o: JSONObject) { val a = load(c); a.put(o); save(c, a) }
+    @Synchronized private fun drop(c: Context, id: String): JSONObject? {
+        val a = load(c); val out = JSONArray(); var hit: JSONObject? = null
+        for (i in 0 until a.length()) { val o = a.getJSONObject(i); if (o.optString("id") == id) hit = o else out.put(o) }
+        save(c, out); return hit
+    }
+
+    fun start(c: Context, command: String, label: String, maxMin: Int): String {
+        if (command.isBlank()) return "Error: give the command."
+        if (TermuxBridge.state(c) != "ready") return "Not started: " + TermuxBridge.setupHelp(c)
+        if (command.contains("com.sahil.chibi")) return "Not started: that touches the Nana app itself."
+        val ap = Agent.approver ?: return "Not started: the Allow card is not available. Start Nana first."
+        if (!ap("Run in Termux in the background: " + command.take(200))) return "Not started: the user said no."
+        val id = java.lang.Long.toString(System.currentTimeMillis() % 100000000L, 36)
+        val b64 = android.util.Base64.encodeToString(command.toByteArray(), android.util.Base64.NO_WRAP)
+        val d = "\$HOME/.nana/jobs"
+        val script = "mkdir -p $d; echo $b64 | base64 -d > $d/$id.sh; rm -f $d/$id.exit; (nohup bash $d/$id.sh > $d/$id.log 2>&1; echo \$? > $d/$id.exit) > /dev/null 2>&1 & disown; echo started"
+        val r = TermuxBridge.run(c, script, 30)
+        if (!r.contains("started")) return "Could not start the job: " + r.take(300)
+        val now = System.currentTimeMillis()
+        val lab = label.ifBlank { command.take(50) }
+        put(c, JSONObject().put("id", id).put("label", lab).put("start", now).put("deadline", now + maxMin.coerceIn(1, 720) * 60000L))
+        BgService.ensure(c)
+        Bg.start(c)
+        watch(c, id)
+        return "Job $id started in Termux ($lab). You will get a chat message when it ends. Tell the user in one line that it is running and you will message them."
+    }
+
+    fun resume(c: Context) { for (o in list(c)) watch(c, o.optString("id")) }
+
+    private fun watch(c: Context, id: String) {
+        if (watching.putIfAbsent(id, true) != null) return
+        Thread {
+            try {
+                val d = "\$HOME/.nana/jobs"
+                while (true) {
+                    val job = list(c).firstOrNull { it.optString("id") == id } ?: return@Thread
+                    val label = job.optString("label")
+                    val r = TermuxBridge.run(c, "if [ -f $d/$id.exit ]; then echo EXIT=\$(cat $d/$id.exit); tail -c 3000 $d/$id.log; else echo RUNNING; fi", 25)
+                    val m = Regex("EXIT=(\\d+)").find(r)
+                    if (m != null) {
+                        drop(c, id)
+                        val code = m.groupValues[1]
+                        Bg.followUp(c, label, "exit code " + code + (if (code == "0") " (success)" else " (failed)") + "\nLast output:\n" + r.substringAfter(m.value).trim().take(3000))
+                        return@Thread
+                    }
+                    if (System.currentTimeMillis() > job.optLong("deadline")) {
+                        drop(c, id)
+                        Bg.followUp(c, label, "Still not finished after the time limit. It may still be running in Termux; log: ~/.nana/jobs/$id.log")
+                        return@Thread
+                    }
+                    try { Thread.sleep(30000) } catch (e: InterruptedException) { return@Thread }
+                }
+            } finally { watching.remove(id) }
+        }.also { it.isDaemon = true }.start()
+    }
+
+    fun cancel(c: Context, id: String): String {
+        val j = drop(c, id) ?: return "No job with that id."
+        TermuxBridge.run(c, "pkill -f ~/.nana/jobs/$id.sh; true", 15)
+        return "Cancelled " + j.optString("label") + "."
     }
 }

@@ -183,7 +183,36 @@ class CompanionService : Service() {
     private var startX = 0
     private var startY = 0
 
-    private val history = ArrayList<Msg>()
+    private val history: List<Msg> get() = ChatStore.history(this, 60)
+    private var foreignRun = false
+    private val chatListener = object : ChatStore.Listener {
+        override fun onMessage(m: ChatStore.M) {
+            if (m.src == "overlay") return
+            main.post {
+                if (dead || listCol == null) return@post
+                val shown = Attach.shown(m.text)
+                addMsg(shown, m.role == "user", if (m.src == "bg") "follow-up" else null)
+                chipRow?.visibility = View.GONE
+                if (m.role != "user" && !panelOpen) island?.peek(shown.replace("\n", " ").take(46))
+            }
+        }
+        override fun onRun(on: Boolean, title: String, src: String, status: String) {
+            if (src == "overlay") { if (!on && typing != null) main.post { if (typing != null) endTyping(status == "done", status.ifEmpty { "stopped" }) }; return }
+            main.post {
+                if (dead) return@post
+                if (on) {
+                    if (typing != null) endTyping(false)
+                    val t = Timeline(this@CompanionService, title)
+                    typing = t; foreignRun = true
+                    listCol?.addView(t, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT).apply { topMargin = dp(8) })
+                    scroll?.post { scroll?.fullScroll(View.FOCUS_DOWN) }
+                    refreshBusy()
+                } else if (foreignRun && typing != null) { foreignRun = false; endTyping(status == "done", status.ifEmpty { "stopped" }) }
+            }
+        }
+        override fun onEvent(kind: String, text: String) { main.post { (typing as? Timeline)?.onEvent(kind, text) } }
+        override fun onCleared() { main.post { if (!dead && listCol != null) { listCol?.removeAllViews(); chipRow?.visibility = View.VISIBLE; addMsg("Fresh start! What's up, ${cfg.persona.userName}?", false, null) } } }
+    }
     private var tts: TextToSpeech? = null
     private var ttsReady = false
     private var recognizer: SpeechRecognizer? = null
@@ -233,7 +262,6 @@ class CompanionService : Service() {
         wm = getSystemService(Context.WINDOW_SERVICE) as WindowManager
         cfg = ConfigStore.load(this)
         createChannel()
-        loadChat()
         running = true
         main.postDelayed(crewTick, 1500); Bg.start(this)
         if (Dock.enabled(this) && Settings.canDrawOverlays(this)) { dock = Dock(this, wm) { onDockAction(it) }; dock?.show() }
@@ -246,7 +274,7 @@ class CompanionService : Service() {
         } catch (ex: Exception) {}
         AgentBrowser.onUse = { main.post { showBrowserFloat() } }
         Agent.approver = { what -> requestApproval(what) }
-        Agent.onEvent = { k, t -> main.post { (typing as? Timeline)?.onEvent(k, t) } }
+        ChatStore.ensure(this); ChatStore.addListener(chatListener); ChatStore.install()
         // tiny-voca runs in a hidden page that needs a few seconds to start: start it now, not at the first sentence
         main.postDelayed({ try { if (!dead && Voice.engine(this) == "tiny") TinyVoca.warm(this) } catch (e: Throwable) {} }, 3500)
     }
@@ -337,7 +365,7 @@ class CompanionService : Service() {
         endWake()
         AgentBrowser.onUse = null
         Agent.approver = null
-        Agent.onEvent = null
+        ChatStore.removeListener(chatListener)
         hideBrowserFloat()
         main.removeCallbacksAndMessages(null)
         stopListening()
@@ -1220,6 +1248,8 @@ class CompanionService : Service() {
         if (t is Timeline) {
             if (t.stepCount() > 0) t.finish(if (ok) "done" else status) else listCol?.removeView(t)
         } else if (t != null) listCol?.removeView(t)
+        foreignRun = false
+        ChatStore.endRun(if (ok) "done" else status)
         refreshBusy()
     }
 
@@ -1296,23 +1326,8 @@ class CompanionService : Service() {
         refreshBusy()
     }
 
-    private fun saveChat() {
-        try {
-            val a = org.json.JSONArray()
-            history.takeLast(40).forEach { a.put(org.json.JSONObject().put("r", it.role).put("c", it.content)) }
-            getSharedPreferences("chat", Context.MODE_PRIVATE).edit().putString("h", a.toString()).apply()
-        } catch (ex: Exception) {}
-    }
-
-    private fun loadChat() {
-        try {
-            val a = org.json.JSONArray(getSharedPreferences("chat", Context.MODE_PRIVATE).getString("h", "[]"))
-            for (i in 0 until a.length()) { val o = a.getJSONObject(i); history.add(Msg(o.getString("r"), o.getString("c"))) }
-        } catch (ex: Exception) {}
-    }
-
     private fun clearChat() {
-        history.clear(); saveChat()
+        ChatStore.clear(this)
         listCol?.removeAllViews()
         chipRow?.visibility = View.VISIBLE
         addMsg("Fresh start! What's up, ${cfg.persona.userName}?", false, null)
@@ -1727,22 +1742,22 @@ class CompanionService : Service() {
         listCol?.addView(t, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT).apply { topMargin = dp(8) })
         chipRow?.visibility = View.GONE
         scroll?.post { scroll?.fullScroll(View.FOCUS_DOWN) }
+        foreignRun = false
+        ChatStore.beginRun(if (text.isNotBlank()) text else "your attachment", "overlay")
         chibi?.mood = "neutral"
         if (atts.isEmpty()) {
-            history.add(Msg("user", text))
+            ChatStore.add(this, "user", text, "overlay")
             dispatch(voice, t)
             return
         }
         Thread {
             val aug = try { Attach.augment(this, text, atts) } catch (e: Throwable) { text + Attach.MARK + " the attachment could not be read\u27E7" }
-            main.post { if (typing === t) { history.add(Msg("user", aug)); dispatch(voice, t) } }
+            main.post { if (typing === t) { ChatStore.add(this, "user", aug, "overlay"); dispatch(voice, t) } }
         }.start()
     }
 
     private fun dispatch(voice: Boolean, myTyping: View) {
         Memory.bump(this)
-        saveChat()
-        while (history.size > 60) history.removeAt(0)
         val conf0 = ConfigStore.load(this)
         val picked = pickId?.let { id -> conf0.providers.firstOrNull { it.id == id && it.usable() } }
         val conf = if (picked != null) conf0.copy(providers = listOf(picked)) else conf0
@@ -1774,8 +1789,7 @@ class CompanionService : Service() {
     private fun onReply(res: Router.Result, voice: Boolean) {
         endTyping(true)
         val (mood, clean) = parseMood(res.text)
-        history.add(Msg("assistant", clean))
-        saveChat()
+        ChatStore.add(this, "assistant", clean, "overlay")
         addMsg(clean, false, "via ${res.provider.name} · ${res.ms}ms")
         if (!panelOpen) island?.peek(clean.replace("\n", " ").take(46))
         val mode = cfg.persona.ttsMode
