@@ -1639,6 +1639,18 @@ class CompanionService : Service() {
         nextDecision = SystemClock.uptimeMillis() + 2000
     }
 
+    /** Soft press feedback: shrinks a little under the finger and springs back. Does not swallow the click. */
+    private fun pressable(v: View) {
+        v.setOnTouchListener { x, e ->
+            when (e.actionMasked) {
+                android.view.MotionEvent.ACTION_DOWN -> x.animate().scaleX(0.93f).scaleY(0.93f).setDuration(90).start()
+                android.view.MotionEvent.ACTION_UP, android.view.MotionEvent.ACTION_CANCEL ->
+                    x.animate().scaleX(1f).scaleY(1f).setDuration(220).setInterpolator(android.view.animation.OvershootInterpolator(3f)).start()
+            }
+            false
+        }
+    }
+
     private fun addMsg(msg0: String, user: Boolean, meta: String?, thumbs: List<android.graphics.Bitmap> = emptyList(), files: List<Att> = emptyList()) {
         val col = listCol ?: return
         for (v in btnRows) v.visibility = View.GONE
@@ -1712,6 +1724,7 @@ class CompanionService : Service() {
                 orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL
                 setPadding(dp(12), dp(9), dp(12), dp(9))
                 background = glass(0xFF1B1C20.toInt(), 0x22FFFFFF, 12)
+                pressable(this)
                 setOnClickListener { save() }
             }
             rowF.addView(TextView(this).apply {
@@ -1726,8 +1739,13 @@ class CompanionService : Service() {
         if (parsed.btns.isNotEmpty()) {
             val hs = android.widget.HorizontalScrollView(this).apply { isHorizontalScrollBarEnabled = false; overScrollMode = View.OVER_SCROLL_NEVER }
             val rowB = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; setPadding(0, dp(6), 0, dp(2)) }
+            var bi = 0
             for (b in parsed.btns) {
+                val delay = 140L + 70L * bi++
                 rowB.addView(TextView(this).apply {
+                    pressable(this)
+                    alpha = 0f; translationY = dp(6).toFloat()
+                    animate().alpha(1f).translationY(0f).setStartDelay(delay).setDuration(240).start()
                     text = (if (b.open) "\u2197 " else "") + b.label
                     textSize = 13f; setTextColor(Theme.ac2)
                     setPadding(dp(13), dp(7), dp(13), dp(7))
@@ -1745,8 +1763,10 @@ class CompanionService : Service() {
         col.addView(box, LinearLayout.LayoutParams(
             LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT
         ).apply { gravity = if (user) Gravity.END else Gravity.START; topMargin = dp(10) })
-        box.alpha = 0f; box.translationY = dp(10).toFloat()
-        box.animate().alpha(1f).translationY(0f).setDuration(220).start()
+        box.alpha = 0f; box.translationY = dp(14).toFloat(); box.scaleX = 0.94f; box.scaleY = 0.94f
+        box.post { box.pivotX = if (user) box.width.toFloat() else 0f; box.pivotY = box.height.toFloat() }
+        box.animate().alpha(1f).translationY(0f).scaleX(1f).scaleY(1f).setDuration(320)
+            .setInterpolator(android.view.animation.OvershootInterpolator(1.1f)).start()
         scroll?.post { scroll?.smoothScrollTo(0, col.height) }
     }
 
