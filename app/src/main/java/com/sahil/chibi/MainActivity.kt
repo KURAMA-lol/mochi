@@ -134,8 +134,45 @@ class MainActivity : Activity() {
         }
         rootV = root; glowV = glow; applyNativeTheme()
         setContentView(root)
+        if (savedInstanceState == null) splash(root)
         val who = try { ConfigStore.load(this).persona.userName } catch (e: Exception) { "" }
         ui.postDelayed({ sayHome(if (who.isBlank()) "Hi! I'm Nana~" else "Hi $who! I'm Nana~") }, 1200)
+    }
+
+    /** Opening animation: an accent disc pops in with the name, then blooms outward while the app fades and settles in. */
+    private fun splash(content: View) {
+        try {
+            val ov = FrameLayout(this).apply { setBackgroundColor(Theme.bg); isClickable = true }
+            val sz = dp(88)
+            val disc = FrameLayout(this).apply {
+                background = GradientDrawable().apply { shape = GradientDrawable.OVAL; setColor(Theme.ac) }
+                scaleX = 0.2f; scaleY = 0.2f; alpha = 0f
+            }
+            val word = TextView(this).apply {
+                text = "Nana"; textSize = 20f; letterSpacing = 0.12f; setTextColor(Theme.onAc); gravity = Gravity.CENTER; alpha = 0f
+            }
+            disc.addView(word, FrameLayout.LayoutParams(-1, -1))
+            ov.addView(disc, FrameLayout.LayoutParams(sz, sz, Gravity.CENTER))
+            content.alpha = 0f
+            addContentView(ov, ViewGroup.LayoutParams(-1, -1))
+            disc.animate().scaleX(1f).scaleY(1f).alpha(1f).setDuration(460)
+                .setInterpolator(android.view.animation.OvershootInterpolator(1.5f)).start()
+            word.animate().alpha(1f).setStartDelay(180).setDuration(320).start()
+            ui.postDelayed({
+                disc.animate().scaleX(18f).scaleY(18f).setDuration(520)
+                    .setInterpolator(android.view.animation.AccelerateInterpolator(1.3f)).start()
+                word.animate().alpha(0f).setStartDelay(0).setDuration(180).start()
+                content.scaleX = 0.96f; content.scaleY = 0.96f
+                content.animate().alpha(1f).scaleX(1f).scaleY(1f).setStartDelay(180).setDuration(460)
+                    .setInterpolator(android.view.animation.DecelerateInterpolator(1.6f)).start()
+                ov.animate().alpha(0f).setStartDelay(300).setDuration(280)
+                    .withEndAction { (ov.parent as? ViewGroup)?.removeView(ov) }.start()
+            }, 780)
+            ui.postDelayed({
+                content.alpha = 1f; content.scaleX = 1f; content.scaleY = 1f
+                (ov.parent as? ViewGroup)?.removeView(ov)
+            }, 2400)
+        } catch (e: Exception) { content.alpha = 1f }
     }
 
     override fun dispatchTouchEvent(ev: MotionEvent): Boolean {
@@ -823,6 +860,8 @@ class MainActivity : Activity() {
             }.start()
         }
 
+        @JavascriptInterface fun updStop() { Updater.stop() }
+
         @JavascriptInterface fun updInstall() {
             Thread {
                 val c = this@MainActivity
@@ -834,10 +873,12 @@ class MainActivity : Activity() {
                     return@Thread
                 }
                 try {
-                    Updater.onMsg = { m -> js("updStatus(" + JSONObject.quote(m) + ")") }
+                    Updater.onMsg = { m -> js("updReady(" + JSONObject.quote(m) + ")") }
                     val f = Updater.download(c, i) { pr -> js("updProgress($pr)") }
                     js("updProgress(100)")
                     Updater.install(c, f)
+                } catch (e: Updater.Paused) {
+                    js("updPaused(" + JSONObject.quote(e.message ?: "Paused.") + ")")
                 } catch (e: Exception) { js("updStatus(" + JSONObject.quote("Update failed: " + (e.message ?: e.toString()).take(160)) + ")") }
             }.start()
         }

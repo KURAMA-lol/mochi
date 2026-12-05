@@ -1268,19 +1268,22 @@ body.tmfs nav,body.tmfs #top,body.tmfs #dnav{visibility:hidden}
   <div class="card" style="max-width:360px;width:100%;margin:0">
     <h2 style="margin-top:0">New version</h2>
     <p id="updTxt" class="mut"></p>
-    <div class="btns"><button class="b" id="updGo" onclick="updInstall()">Update now</button><button class="b ghost" onclick="updLater()">Later</button></div>
+    <div class="btns"><button class="b" id="updGo" onclick="updInstall()">Update now</button><button class="b ghost" id="updStop" style="display:none" onclick="updStop()">Stop</button><button class="b ghost" onclick="updLater()">Later</button></div>
   </div>
 </div>
 <script>
 var UPD=null;
 function updShow(on){document.getElementById('updBox').style.display=on?'flex':'none';}
-function updFound(j,pop){UPD=JSON.parse(j);document.getElementById('updTxt').textContent='Build '+UPD.short+' from '+UPD.date+' (UTC), '+Math.round(UPD.size/1048576)+' MB. It installs over this one and keeps your settings and memory.';document.getElementById('updMsg').textContent='New build ready: '+UPD.short;document.getElementById('updGo').disabled=false;if(pop)updShow(true);}
+function updFound(j,pop){UPD=JSON.parse(j);document.getElementById('updTxt').textContent='Build '+UPD.short+' from '+UPD.date+' (UTC), '+Math.round(UPD.size/1048576)+' MB. It installs over this one and keeps your settings and memory.';document.getElementById('updMsg').textContent='New build ready: '+UPD.short;document.getElementById('updGo').disabled=false;document.getElementById('updGo').textContent='Update now';if(pop)updShow(true);}
 function updNone(m){document.getElementById('updMsg').textContent=m;}
 function updErr(m){document.getElementById('updMsg').textContent=m;}
 function updCheck(force){try{Android.updCheck(!!force);}catch(x){}}
-function updInstall(){document.getElementById('updGo').disabled=true;document.getElementById('updTxt').textContent='Downloading...';try{Android.updInstall();}catch(x){}}
+function updInstall(){document.getElementById('updGo').disabled=true;document.getElementById('updStop').style.display='';document.getElementById('updTxt').textContent='Downloading...';try{Android.updInstall();}catch(x){}}
+function updStop(){document.getElementById('updTxt').textContent='Stopping...';try{Android.updStop();}catch(x){}}
+function updPaused(m){document.getElementById('updTxt').textContent=m;document.getElementById('updMsg').textContent=m;var g=document.getElementById('updGo');g.textContent='Resume';g.disabled=false;document.getElementById('updStop').style.display='none';updShow(true);}
+function updReady(m){document.getElementById('updTxt').textContent=m;document.getElementById('updMsg').textContent=m;var g=document.getElementById('updGo');g.textContent='Install again';g.disabled=false;document.getElementById('updStop').style.display='none';updShow(true);}
 function updProgress(p){document.getElementById('updTxt').textContent='Downloading... '+p+'%';}
-function updStatus(m){document.getElementById('updTxt').textContent=m;document.getElementById('updMsg').textContent=m;document.getElementById('updGo').disabled=false;updShow(true);}
+function updStatus(m){document.getElementById('updTxt').textContent=m;document.getElementById('updMsg').textContent=m;document.getElementById('updGo').disabled=false;document.getElementById('updStop').style.display='none';updShow(true);}
 function updLater(){try{if(UPD)Android.updDismiss(UPD.sha);}catch(x){}updShow(false);}
 function updTokSave(){var v=document.getElementById('updTok').value.trim();if(!v)return;try{Android.updSetToken(v);}catch(x){}document.getElementById('updTok').value='';document.getElementById('updTok').placeholder='saved (paste to replace)';updCheck(true);}
 function updInit(){try{var s=JSON.parse(Android.updState());document.getElementById('updCur').textContent=s.installed?('build '+s.installed.slice(0,7)+(s.date?' · '+s.date:'')):'unknown (older than the updater)';if(s.token)document.getElementById('updTok').placeholder='saved (paste to replace)';}catch(x){}}

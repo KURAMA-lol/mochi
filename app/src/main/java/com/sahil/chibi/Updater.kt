@@ -70,32 +70,70 @@ object Updater {
         return Info(sha, o.optString("published_at").take(16).replace('T', ' '), asset.optLong("id"), asset.optLong("size"), o.optString("name"))
     }
 
-    /** Downloads the APK into the cache folder. progress gets 0..100. */
+    @Volatile private var cancelled = false
+    @Volatile private var conn: HttpURLConnection? = null
+
+    /** The download stopped (you pressed Stop, or the network dropped). What is already saved is kept, so it can resume. */
+    class Paused(msg: String) : Exception(msg)
+
+    /** Stop button: ends the running download at once and keeps the part that is already on the phone. */
+    fun stop() { cancelled = true; try { conn?.disconnect() } catch (e: Exception) {} }
+
+    /**
+     * Downloads the APK into the cache folder and can resume. A finished file of this same build is reused, so tapping Update again
+     * goes straight to the installer instead of downloading it all again. progress gets 0..100.
+     */
     fun download(c: Context, info: Info, progress: (Int) -> Unit): File {
+        cancelled = false
+        val dir = c.cacheDir
+        val part = File(dir, "update.part"); val done = File(dir, "update.apk"); val idf = File(dir, "update.id")
+        val tag = info.assetId.toString()
+        val old = try { idf.readText().trim() } catch (e: Exception) { "" }
+        if (old != tag) { part.delete(); done.delete(); idf.writeText(tag) }
+        if (done.exists() && info.size > 0 && done.length() == info.size) { progress(100); return done }
+        done.delete()
+        var start = if (part.exists()) part.length() else 0L
+        if (info.size > 0 && start > info.size) { part.delete(); start = 0L }
+        fun pct(): Int = if (info.size > 0) (part.length() * 100 / info.size).toInt() else 0
+        if (info.size > 0 && start == info.size) { part.renameTo(done); progress(100); return done }
         val tk = token(c)
-        var cn = api("/releases/assets/" + info.assetId, tk, "application/octet-stream")
-        cn.instanceFollowRedirects = false
-        var code = cn.responseCode
-        if (code in 300..399) {
-            val loc = cn.getHeaderField("Location") ?: throw RuntimeException("Download link missing.")
-            cn = URL(loc).openConnection() as HttpURLConnection   // the storage host must not get the token
-            cn.connectTimeout = 15000; cn.readTimeout = 30000
-            code = cn.responseCode
-        }
-        if (code >= 400) throw RuntimeException("Download failed (HTTP $code).")
-        val f = File(c.cacheDir, "update.apk")
-        val total = if (info.size > 0) info.size else cn.contentLengthLong
-        var done = 0L; var lastPct = -1
-        cn.inputStream.use { i -> f.outputStream().use { o ->
-            val buf = ByteArray(65536)
-            while (true) {
-                val r = i.read(buf); if (r < 0) break
-                o.write(buf, 0, r); done += r
-                if (total > 0) { val p = (done * 100 / total).toInt(); if (p != lastPct) { lastPct = p; progress(p) } }
+        try {
+            var cn = api("/releases/assets/" + info.assetId, tk, "application/octet-stream")
+            conn = cn
+            cn.instanceFollowRedirects = false
+            var code = cn.responseCode
+            if (code in 300..399) {
+                val loc = cn.getHeaderField("Location") ?: throw RuntimeException("Download link missing.")
+                cn = URL(loc).openConnection() as HttpURLConnection   // the storage host must not get the token
+                conn = cn
+                cn.connectTimeout = 15000; cn.readTimeout = 20000
+                if (start > 0) cn.setRequestProperty("Range", "bytes=$start-")
+                code = cn.responseCode
             }
-        } }
-        if (f.length() < 1_000_000) throw RuntimeException("The downloaded file is too small, something went wrong.")
-        return f
+            if (code == 416) { part.delete(); throw Paused("The saved part was out of date. Tap Resume to start again.") }
+            if (code >= 400) throw RuntimeException("Download failed (HTTP $code).")
+            val append = code == 206 && start > 0
+            if (!append) start = 0L
+            val total = if (info.size > 0) info.size else start + cn.contentLengthLong
+            var got = start; var lastPct = -1
+            java.io.FileOutputStream(part, append).use { o -> cn.inputStream.use { i ->
+                val buf = ByteArray(65536)
+                while (true) {
+                    if (cancelled) throw Paused("Stopped at " + pct() + "%. Tap Resume to continue.")
+                    val r = i.read(buf); if (r < 0) break
+                    o.write(buf, 0, r); got += r
+                    if (total > 0) { val p = (got * 100 / total).toInt(); if (p != lastPct) { lastPct = p; progress(p) } }
+                }
+            } }
+        } catch (e: java.io.IOException) {
+            if (cancelled) throw Paused("Stopped at " + pct() + "%. Tap Resume to continue.")
+            throw Paused("Connection lost at " + pct() + "%. Switch network if you need to, then tap Resume.")
+        } finally { conn = null }
+        if (info.size > 0 && part.length() != info.size) throw Paused("Download incomplete (" + pct() + "%). Tap Resume to continue.")
+        if (part.length() < 1_000_000) { part.delete(); throw RuntimeException("The downloaded file is too small, something went wrong.") }
+        done.delete()
+        if (!part.renameTo(done)) { part.copyTo(done, true); part.delete() }
+        return done
     }
 
     fun canInstall(c: Context): Boolean = Build.VERSION.SDK_INT < 26 || c.packageManager.canRequestPackageInstalls()
@@ -118,7 +156,7 @@ object Updater {
                         @Suppress("DEPRECATION") val confirm = i.getParcelableExtra<Intent>(Intent.EXTRA_INTENT)
                         if (confirm != null) { confirm.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK); ctx.startActivity(confirm); onMsg?.invoke("Confirm the update on the screen that just opened.") }
                     }
-                    PackageInstaller.STATUS_SUCCESS -> { onMsg?.invoke("Updated."); unreg(ctx) }
+                    PackageInstaller.STATUS_SUCCESS -> { onMsg?.invoke("Updated."); unreg(ctx); try { File(ctx.cacheDir, "update.apk").delete() } catch (e: Exception) {} }
                     else -> { onMsg?.invoke("Install did not finish: " + msg.ifEmpty { "code $st" }); unreg(ctx) }
                 }
             }
@@ -127,6 +165,8 @@ object Updater {
         receiver = r
         val f = IntentFilter(ACTION)
         if (Build.VERSION.SDK_INT >= 33) app.registerReceiver(r, f, Context.RECEIVER_NOT_EXPORTED) else app.registerReceiver(r, f)
+        // a half-finished earlier install would keep the system screen from showing again
+        try { for (old in pi.mySessions) pi.abandonSession(old.sessionId) } catch (e: Exception) {}
         val params = PackageInstaller.SessionParams(PackageInstaller.SessionParams.MODE_FULL_INSTALL)
         val id = pi.createSession(params)
         pi.openSession(id).use { s ->
