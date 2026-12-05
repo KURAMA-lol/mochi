@@ -971,10 +971,12 @@ class CompanionService : Service() {
                 if (!kbUp) {
                     kbUp = true; kbSavedX = lp.x; falling = false
                     hideBubble(); setTouchable(false); c.action = "idle"
+                    c.animate().alpha(0.35f).setDuration(250).start()
                 }
             } else if (kbUp) {
                 kbUp = false
                 setTouchable(true)
+                c.animate().alpha(1f).setDuration(250).start()
                 lp.x = kbSavedX
                 fx = lp.x.toFloat(); fy = lp.y.toFloat()
                 startFall()
@@ -983,8 +985,9 @@ class CompanionService : Service() {
         if (kbUp) {
             // keyboard is open: slide to the right edge, standing on the keyboard, and ignore touches
             val (sw, _) = screen()
-            val tx2 = sw - lp.width + dp(8)
-            val ty2 = (kbTop - lp.height).coerceAtLeast(0)
+            // only a see-through sliver peeks in from the right edge so she does not cover the send button or the text
+            val tx2 = sw - (lp.width * 0.42f).toInt()
+            val ty2 = (kbTop - (lp.height * 0.88f).toInt()).coerceAtLeast(0)
             lp.x += ((tx2 - lp.x) * 0.25f).toInt()
             lp.y += ((ty2 - lp.y) * 0.25f).toInt()
             fx = lp.x.toFloat(); fy = lp.y.toFloat()
