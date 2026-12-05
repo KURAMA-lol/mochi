@@ -1,0 +1,55 @@
+name: Train SetFit router
+
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths:
+      - "train/**"
+      - ".github/workflows/setfit.yml"
+
+permissions:
+  contents: write
+  actions: write
+
+jobs:
+  train:
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+
+      - name: Install SetFit
+        run: |
+          python -m pip install --upgrade pip
+          pip install torch --index-url https://download.pytorch.org/whl/cpu
+          pip install "setfit==1.1.0" "sentence-transformers==3.0.1" "transformers==4.44.2" "datasets==2.21.0" "accelerate==0.34.2" "numpy<2" scikit-learn sentencepiece protobuf
+
+      - name: Train
+        run: python train/setfit_train.py out
+
+      - name: Convert the encoder to GGUF (llama.cpp runs it on the phone)
+        run: |
+          git clone https://github.com/ggml-org/llama.cpp /tmp/llama
+          git -C /tmp/llama checkout b7363
+          pip install gguf
+          python /tmp/llama/convert_hf_to_gguf.py out/body --outfile out/model.gguf --outtype q8_0
+          ls -la out out/body
+
+      - name: Commit the model into the app assets
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          mkdir -p app/src/main/assets/setfit
+          cp out/model.gguf out/head.json app/src/main/assets/setfit/
+          git config user.name "nana-setfit"
+          git config user.email "nana-setfit@users.noreply.github.com"
+          git add app/src/main/assets/setfit
+          git commit -m "SetFit router: retrained model and head" || echo "nothing changed"
+          git pull --rebase origin main
+          git push origin HEAD:main
+          gh workflow run build.yml --ref main

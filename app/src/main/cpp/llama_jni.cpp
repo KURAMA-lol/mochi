@@ -108,3 +108,75 @@ Java_com_sahil_chibi_LocalLlm_nativeGenerate(JNIEnv* env, jobject, jstring promp
         return bytes(env, "ERR:native exception while answering");
     }
 }
+
+// ---- SetFit encoder: a small BERT-style sentence model (GGUF) that turns a message into a vector. ----
+namespace {
+std::mutex g_emu;
+llama_model* g_em = nullptr;
+llama_context* g_ec = nullptr;
+}
+
+extern "C" JNIEXPORT jbyteArray JNICALL
+Java_com_sahil_chibi_SetFit_nativeLoad(JNIEnv* env, jobject, jstring path, jint threads) {
+    std::lock_guard<std::mutex> lk(g_emu);
+    try {
+        if (g_ec) { llama_free(g_ec); g_ec = nullptr; }
+        if (g_em) { llama_model_free(g_em); g_em = nullptr; }
+        llama_backend_init();
+        llama_model_params mp = llama_model_default_params();
+        mp.n_gpu_layers = 0;
+        mp.use_mmap = true;
+        std::string p = str(env, path);
+        g_em = llama_model_load_from_file(p.c_str(), mp);
+        if (!g_em) return bytes(env, "ERR:could not read the SetFit model file");
+        llama_context_params cp = llama_context_default_params();
+        cp.n_ctx = 256;
+        cp.n_batch = 256;
+        cp.n_ubatch = 256;
+        cp.embeddings = true;
+        cp.n_threads = threads > 0 ? threads : 2;
+        cp.n_threads_batch = cp.n_threads;
+        g_ec = llama_init_from_model(g_em, cp);
+        if (!g_ec) { llama_model_free(g_em); g_em = nullptr; return bytes(env, "ERR:could not start the SetFit encoder"); }
+        return bytes(env, "");
+    } catch (...) {
+        return bytes(env, "ERR:native exception while loading the SetFit model");
+    }
+}
+
+extern "C" JNIEXPORT jfloatArray JNICALL
+Java_com_sahil_chibi_SetFit_nativeEmbed(JNIEnv* env, jobject, jstring text) {
+    std::lock_guard<std::mutex> lk(g_emu);
+    try {
+        if (!g_em || !g_ec) return nullptr;
+        const llama_vocab* vocab = llama_model_get_vocab(g_em);
+        std::string p = str(env, text);
+        int n = -llama_tokenize(vocab, p.c_str(), (int32_t)p.size(), nullptr, 0, true, false);
+        if (n <= 0) return nullptr;
+        std::vector<llama_token> toks((size_t)n);
+        if (llama_tokenize(vocab, p.c_str(), (int32_t)p.size(), toks.data(), (int32_t)toks.size(), true, false) < 0) return nullptr;
+        if (n > 250) n = 250;
+        llama_memory_clear(llama_get_memory(g_ec), true);
+        llama_batch b = llama_batch_init(n, 0, 1);
+        for (int i = 0; i < n; i++) {
+            b.token[i] = toks[(size_t)i];
+            b.pos[i] = i;
+            b.n_seq_id[i] = 1;
+            b.seq_id[i][0] = 0;
+            b.logits[i] = true;
+        }
+        b.n_tokens = n;
+        int rc = llama_decode(g_ec, b);
+        llama_batch_free(b);
+        if (rc != 0) return nullptr;
+        const float* e = llama_get_embeddings_seq(g_ec, 0);
+        if (!e) e = llama_get_embeddings(g_ec);
+        if (!e) return nullptr;
+        int nd = llama_model_n_embd(g_em);
+        jfloatArray a = env->NewFloatArray(nd);
+        if (a) env->SetFloatArrayRegion(a, 0, nd, e);
+        return a;
+    } catch (...) {
+        return nullptr;
+    }
+}

@@ -306,7 +306,7 @@ How to work:
         val request = if (hLast >= 0) history[hLast].content.substringBefore(Attach.MARK) else ""
         val prevTask = lastTask(ctx)
         val resume = prevTask.isNotEmpty() && RESUME.containsMatchIn(request) && request.trim().split(Regex("\\s+")).size <= 8
-        val actionish = !plainMode && (resume || (hLast >= 0 && (ACTION_WORDS.containsMatchIn(request) || (extraSystem.isEmpty() && try { IntentRouter.wantsTools(ctx, request) } catch (e: Throwable) { false }))))
+        val actionish = !plainMode && (resume || (hLast >= 0 && (if (extraSystem.isEmpty() && try { IntentRouter.available(ctx) } catch (e: Throwable) { false }) (try { IntentRouter.wantsTools(ctx, request) } catch (e: Throwable) { false }) else ACTION_WORDS.containsMatchIn(request))))
         val msgs = ArrayList<Msg>()
         if (actionish) {
             // old chatter in the history teaches the model to just comment, so keep only the latest turns plus a worked example

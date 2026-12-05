@@ -781,7 +781,7 @@ body.tmfs nav,body.tmfs #top,body.tmfs #dnav{visibility:hidden}
   function vtLoad(){var n=[];try{n=JSON.parse(Android.vaultNames());}catch(x){}var h='';n.forEach(function(x){h+='<div class="setrow"><span>'+String(x).replace(/[&<>"]/g,'')+'<div class="mut">hidden</div></span><button class="b ghost" onclick="vtDel(\''+String(x).replace(/[^a-z0-9_.-]/g,'')+'\')">Delete</button></div>';});vg('vtList').innerHTML=h||'<p class="mu">No secrets saved.</p>';}
   function vtSave(){var r=Android.vaultSet(vg('vtName').value,vg('vtVal').value);vg('vtMsg').textContent=r=='ok'?'Saved. Tell Nana the name.':r;if(r=='ok'){vg('vtName').value='';vg('vtVal').value='';vtLoad();}}
   function vtDel(n){askYes('Delete secret '+n+'?',function(){Android.vaultDelete(n);vtLoad();},'Delete');}
-  function rtLoad(){try{var s=JSON.parse(Android.routerStats());vg('rtInfo').textContent=s.saved+' messages, '+s.corrections+' corrections';}catch(x){}}
+  function rtLoad(){try{var s=JSON.parse(Android.routerStats());vg('rtInfo').textContent=s.saved+' messages, '+s.corrections+' corrections. '+(s.model||'');}catch(x){}}
   function rtRetrain(){vg('rtMsg').textContent='Training...';setTimeout(function(){try{vg('rtMsg').textContent=Android.routerRetrain();}catch(x){vg('rtMsg').textContent='Could not retrain.';}rtLoad();},30);}
   </script>
   <h2>Clean up</h2>
