@@ -121,6 +121,13 @@ jobs:
             -Wl,--start-group $LIBS -Wl,--end-group -static-libstdc++ -llog -Wl,-z,max-page-size=16384
           cp /tmp/llama/LICENSE app/src/main/assets/nana/LICENSE-llama-cpp.txt
           "$NDK/toolchains/llvm/prebuilt/linux-x86_64/bin/llvm-nm" -D --defined-only app/src/main/jniLibs/arm64-v8a/libnana_llm.so | grep Java_
+          # drop debug info and the symbol table from our own native libs (about 35 MB of the APK); the JNI exports stay
+          for f in app/src/main/jniLibs/arm64-v8a/libnana_llm.so app/src/main/jniLibs/arm64-v8a/libmirage_jni.so; do
+            "$NDK/toolchains/llvm/prebuilt/linux-x86_64/bin/llvm-strip" --strip-unneeded "$f"
+          done
+          ls -la app/src/main/jniLibs/arm64-v8a
+          "$NDK/toolchains/llvm/prebuilt/linux-x86_64/bin/llvm-nm" -D --defined-only app/src/main/jniLibs/arm64-v8a/libnana_llm.so | grep -c Java_
+          "$NDK/toolchains/llvm/prebuilt/linux-x86_64/bin/llvm-nm" -D --defined-only app/src/main/jniLibs/arm64-v8a/libmirage_jni.so | grep -c Java_
 
       - name: Stamp build id (the in-app updater compares this)
         run: |
