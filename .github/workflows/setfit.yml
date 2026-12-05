@@ -27,7 +27,7 @@ jobs:
         run: |
           python -m pip install --upgrade pip
           pip install torch --index-url https://download.pytorch.org/whl/cpu
-          pip install "setfit==1.1.0" "sentence-transformers==3.0.1" "transformers==4.44.2" "datasets==2.21.0" "accelerate==0.34.2" "numpy<2" scikit-learn sentencepiece protobuf
+          pip install "setfit==1.1.0" "sentence-transformers==3.0.1" "transformers==4.44.2" "datasets==2.21.0" "accelerate==0.34.2" "numpy<2" "pyarrow==16.1.0" scikit-learn sentencepiece protobuf
 
       - name: Train
         run: python train/setfit_train.py out
