@@ -290,7 +290,13 @@ How to work:
             stopBrowsing()
             return chatRetry(conf, base + "\n\nThe user just told you to stop or drop what you were doing. Acknowledge in one short line, in character. Do not use any tool and do not continue the earlier task.", history.takeLast(4).dropWhile { it.role != "user" }, voice)
         }
-        if (!active && casualMsg(req0)) {
+        // SetFit decides when it is loaded: plain chat takes the quick one-call path (small prompt, no tool loop) even when it has a word like
+        // "time" or "image" in it; tool tasks skip it. Without the model the old word check decides.
+        val sfOn = extraSystem.isEmpty() && !plainMode && try { IntentRouter.available(ctx) } catch (e: Throwable) { false }
+        val sfChat = sfOn && !reqText.contains("http", true) && reqText.length <= 600 &&
+            !(RESUME.containsMatchIn(reqText) && lastTask(ctx).isNotEmpty()) &&
+            !(try { IntentRouter.wantsTools(ctx, reqText) } catch (e: Throwable) { true })
+        if (!active && (if (sfOn) sfChat else casualMsg(req0))) {
             val mine = gen
             ev("think")
             val lean = base + "\n\nQUICK CHAT: answer in character, short and natural, in one go. Only if the message really needs the phone, the web, a lookup, a reminder or any tool, reply with exactly NEEDTOOLS and nothing else."
