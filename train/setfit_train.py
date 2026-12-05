@@ -79,7 +79,7 @@ CHAT = [
     "i am bored talk to me", "mera din accha tha", "aaj school mein maza aaya", "i failed my test and i feel bad", "exam ka tension ho raha hai",
     "thanks that was helpful", "thank you", "shukriya", "you are the best", "love you nana", "that was funny", "haha nice", "wow", "cool", "accha",
     "yes", "no", "ok", "okay", "haan", "nahi", "theek hai", "hmm", "sure", "maybe later", "go on", "continue", "again", "send again", "once more",
-    "do it again", "same again please", "one more time", "more", "next", "and then", "really", "why", "how come", "what do you mean",
+    "do it again", "same again please", "one more time", "send again", "send it again", "send that again", "send once more", "again send", "try again", "show it again", "phir se", "dobara", "dobara bhejo", "phir se bhejo", "ek aur bhejo", "send another one", "more", "next", "and then", "really", "why", "how come", "what do you mean",
     "no need to use the browser anymore", "stop browsing", "just answer from your own knowledge", "this is not a browser task", "browser mat kholo",
     "bas baat karo", "i just wanted to chat", "don't open anything", "why did you open that", "kuch mat kholo", "ruk jao", "stop it", "cancel that",
     "write a short poem about rain", "write a story about a robot who loves tea", "write a python function that sorts a list", "explain how this code works",
@@ -111,7 +111,7 @@ HELD = [
     ("set an alarm for 7 tomorrow", 1), ("take a screenshot and tell me what you see", 1), ("show me the voice settings in the app", 1),
     ("get me a funny video from the internet", 1), ("check who messaged me on telegram", 1), ("latest cricket score please", 1),
     ("how are you feeling today", 0), ("explain what a variable is", 0), ("i am sad because of exams", 0), ("write a poem about my cat", 0),
-    ("thanks nana you are sweet", 0), ("what is the capital of japan", 0), ("send again", 0), ("yes please", 0), ("tum kaisi ho", 0),
+    ("thanks nana you are sweet", 0), ("what is the capital of japan", 0), ("send that again please", 0), ("yes please", 0), ("tum kaisi ho", 0),
     ("why are you so slow", 0), ("you did something i did not ask", 0), ("difference between rain and drizzle", 0), ("good night", 0),
     ("give me a tip to remember formulas", 0), ("what do you think about pineapple on pizza", 0),
 ]
