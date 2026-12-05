@@ -134,7 +134,7 @@ class MainActivity : Activity() {
         }
         rootV = root; glowV = glow; applyNativeTheme()
         setContentView(root)
-        if (savedInstanceState == null) splash(root)
+        splash(root)
         val who = try { ConfigStore.load(this).persona.userName } catch (e: Exception) { "" }
         ui.postDelayed({ sayHome(if (who.isBlank()) "Hi! I'm Nana~" else "Hi $who! I'm Nana~") }, 1200)
     }
