@@ -139,6 +139,8 @@ object ChatStore {
         ensure(c)
         val m: M
         synchronized(msgs) {
+            val l = msgs.lastOrNull()
+            if (role == "assistant" && media.isEmpty() && text.isNotBlank() && l != null && l.role == "assistant" && l.media.isNotEmpty() && l.text.trim().equals(text.trim(), true)) return l
             m = M(nextId++, role, text, System.currentTimeMillis(), src, media)
             msgs.add(m)
             while (msgs.size > 100) msgs.removeAt(0)
@@ -146,6 +148,13 @@ object ChatStore {
         save()
         for (l in listeners) try { l.onMessage(m) } catch (e: Throwable) {}
         return m
+    }
+
+    /** True when the last message is a picture or file whose caption is exactly this text (so the reply would only repeat it). */
+    fun dupOfMedia(c: Context, text: String): Boolean {
+        ensure(c)
+        val l = synchronized(msgs) { msgs.lastOrNull() } ?: return false
+        return l.role == "assistant" && l.media.isNotEmpty() && text.isNotBlank() && l.text.trim().equals(text.trim(), true)
     }
 
     /** What the agent sees as the conversation so far. */
@@ -215,7 +224,7 @@ object ChatStore {
     }
 
     /** Puts a message with pictures, videos or files into the chat, on every surface. */
-    fun addMedia(c: Context, caption: String, files: List<java.io.File>, src: String = "bg"): M {
+    fun addMedia(c: Context, caption: String, files: List<java.io.File>, src: String = "media"): M {
         val ms = files.filter { it.isFile }.map { Media(it.absolutePath, it.name, Attach.guessMime(it.name), it.length()) }
         return add(c, "assistant", caption, src, ms)
     }

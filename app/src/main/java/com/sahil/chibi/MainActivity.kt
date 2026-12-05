@@ -22,6 +22,7 @@ import android.widget.TextView
 import android.view.Gravity
 import android.view.MotionEvent
 import android.view.View
+import android.view.ViewGroup
 import android.graphics.Rect
 import android.graphics.drawable.GradientDrawable
 import java.io.File
@@ -30,6 +31,8 @@ import org.json.JSONObject
 
 /** Hosts the settings UI (assets/settings.html) in a WebView and bridges it to the native router/service. */
 class MainActivity : Activity() {
+    companion object { @Volatile var cur: MainActivity? = null }
+    @Volatile private var touring = false
     private lateinit var web: WebView
     private lateinit var nana: ChibiView
     private lateinit var header: FrameLayout
@@ -122,6 +125,7 @@ class MainActivity : Activity() {
         }
         header.addView(bubble, FrameLayout.LayoutParams(-2, -2, Gravity.TOP or Gravity.CENTER_HORIZONTAL).apply { topMargin = dp(14) })
         startBloub()
+        cur = this
         root.addView(web, LinearLayout.LayoutParams(-1, 0, 1f))
         root.viewTreeObserver.addOnGlobalLayoutListener {
             val r = Rect(); root.getWindowVisibleDisplayFrame(r)
@@ -155,6 +159,7 @@ class MainActivity : Activity() {
 
     override fun onDestroy() {
         ui.removeCallbacksAndMessages(null)
+        if (cur === this) cur = null
         try { bloub?.destroy() } catch (e: Exception) {}
         bloub = null
         if (::nana.isInitialized) nana.release()
@@ -282,6 +287,84 @@ class MainActivity : Activity() {
         ui.post(bloubTick)
     }
 
+
+    /** Nana shows something in the app: Bloub leaves the header, flies to each control, taps it and goes home. */
+    fun guideTour(q: String, press: Boolean, done: (String) -> Unit) {
+        runOnUiThread {
+            val w = bloub
+            if (touring) { done("Already showing something. Try again in a moment."); return@runOnUiThread }
+            if (w == null || !bReady || w.width == 0) { done("Bloub is not ready yet."); return@runOnUiThread }
+            web.evaluateJavascript("NanaGuide.start(" + org.json.JSONObject.quote(q) + "," + press + ")") { r ->
+                val s = try { org.json.JSONTokener(r).nextValue() as? String ?: "" } catch (e: Exception) { "" }
+                val j = try { org.json.JSONObject(s) } catch (e: Exception) { null }
+                val n = j?.optInt("n", 0) ?: 0
+                if (n == 0) done("Could not find \"" + q + "\" in the app. Call load_my_app to see what exists.") else runTour(w, n, done)
+            }
+        }
+    }
+
+    private fun runTour(w: WebView, n: Int, done: (String) -> Unit) {
+        touring = true
+        val deco = window.decorView as ViewGroup
+        val sz = w.width
+        val dens = resources.displayMetrics.density
+        val hl = IntArray(2); header.getLocationOnScreen(hl)
+        val dl = IntArray(2); deco.getLocationOnScreen(dl)
+        val ox = (hl[0] - dl[0]) + bx
+        val oy = (hl[1] - dl[1]) + by
+        (w.parent as? ViewGroup)?.removeView(w)
+        deco.addView(w, FrameLayout.LayoutParams(sz, sz, Gravity.TOP or Gravity.START))
+        w.translationX = ox; w.translationY = oy; w.scaleX = 1f; w.scaleY = 1f; w.rotation = 0f
+        w.translationZ = dp(10).toFloat()
+        w.bringToFront()
+        bloubState("wide", 900)
+        val wl = IntArray(2); web.getLocationOnScreen(wl)
+        val seen = ArrayList<String>()
+        fun finish(msg: String) {
+            val h2 = IntArray(2); header.getLocationOnScreen(h2)
+            val d2 = IntArray(2); deco.getLocationOnScreen(d2)
+            w.animate().translationX((h2[0] - d2[0]) + bx).translationY((h2[1] - d2[1]) + by).setDuration(800)
+                .setInterpolator(android.view.animation.DecelerateInterpolator(1.4f)).withEndAction {
+                    deco.removeView(w)
+                    header.addView(w, FrameLayout.LayoutParams(sz, sz, Gravity.TOP or Gravity.START))
+                    w.translationZ = 0f
+                    bvx = 0f; bvy = 0f; btx = bx; bty = by
+                    bLastT = android.os.SystemClock.uptimeMillis(); bNext = bLastT + 3000
+                    touring = false
+                    done(msg)
+                }.start()
+        }
+        fun step(i: Int) {
+            if (i >= n) { ui.postDelayed({ bloubState("play", 1300); finish("Showed: " + seen.joinToString(" > ")) }, 1000); return }
+            web.evaluateJavascript("NanaGuide.rect($i)") { r ->
+                val s = try { org.json.JSONTokener(r).nextValue() as? String ?: "" } catch (e: Exception) { "" }
+                val j = try { org.json.JSONObject(s) } catch (e: Exception) { null }
+                if (j == null || j.optInt("ok") != 1) {
+                    web.evaluateJavascript("NanaGuide.tap($i)", null)
+                    ui.postDelayed({ step(i + 1) }, 600)
+                } else {
+                    seen.add(j.optString("label"))
+                    val cx = (wl[0] - dl[0]) + (j.optDouble("x") + j.optDouble("w") / 2).toFloat() * dens
+                    val cy = (wl[1] - dl[1]) + (j.optDouble("y") + j.optDouble("h") / 2).toFloat() * dens
+                    val hh = (j.optDouble("h")).toFloat() * dens
+                    val above = cy > deco.height * 0.3f
+                    val tx = (cx - sz / 2f).coerceIn(0f, (deco.width - sz).toFloat())
+                    val ty = (if (above) cy - hh / 2f - sz * 0.85f else cy + hh / 2f + dp(6)).coerceIn(dp(8).toFloat(), (deco.height - sz).toFloat())
+                    w.animate().translationX(tx).translationY(ty).setDuration(800)
+                        .setInterpolator(android.view.animation.OvershootInterpolator(0.8f)).withEndAction {
+                            bloubState("wink", 1000)
+                            w.animate().scaleX(0.76f).scaleY(0.76f).setDuration(130).withEndAction {
+                                w.animate().scaleX(1f).scaleY(1f).setDuration(170).start()
+                                web.evaluateJavascript("NanaGuide.tap($i)", null)
+                                ui.postDelayed({ step(i + 1) }, 1200)
+                            }.start()
+                        }.start()
+                }
+            }
+        }
+        step(0)
+    }
+
     private fun applyBloub() {
         if (!bReady) return
         val p = getSharedPreferences("bloub", MODE_PRIVATE)
@@ -305,7 +388,7 @@ class MainActivity : Activity() {
         override fun run() {
             val w = bloub ?: return
             ui.postDelayed(this, 40)
-            if (header.visibility != View.VISIBLE || header.width == 0 || w.width == 0) return
+            if (touring || header.visibility != View.VISIBLE || header.width == 0 || w.width == 0) return
             val t = android.os.SystemClock.uptimeMillis()
             val W = header.width.toFloat(); val Hh = header.height.toFloat(); val sz = w.width.toFloat()
             val roam = getSharedPreferences("bloub", MODE_PRIVATE).getBoolean("roam", true)
@@ -575,6 +658,7 @@ class MainActivity : Activity() {
         @JavascriptInterface fun setAgent(on: Boolean, act: Boolean, kb: Boolean, ask: Boolean) { Agent.save(this@MainActivity, on, act, kb, ask) }
         @JavascriptInterface fun getAskMode(): String = Agent.askMode(this@MainActivity)
         @JavascriptInterface fun getWatchAlong(): Boolean = getSharedPreferences("nana_watch", MODE_PRIVATE).getBoolean("on", false)
+        @JavascriptInterface fun saveAppMap(s: String) { getSharedPreferences("appmap", MODE_PRIVATE).edit().putString("map", s.take(14000)).apply() }
         @JavascriptInterface fun getBloubCfg(): String {
             val p = getSharedPreferences("bloub", MODE_PRIVATE)
             return org.json.JSONObject().put("color", p.getString("color", "#3b93f0")).put("shape", p.getString("shape", "idle")).put("roam", p.getBoolean("roam", true)).toString()

@@ -182,6 +182,7 @@ class CompanionService : Service() {
     private var torchOn = false
     private var downX = 0f
     private var downY = 0f
+    private val btnRows = ArrayList<View>()
     private var startX = 0
     private var startY = 0
 
@@ -1640,6 +1641,8 @@ class CompanionService : Service() {
 
     private fun addMsg(msg0: String, user: Boolean, meta: String?, thumbs: List<android.graphics.Bitmap> = emptyList(), files: List<Att> = emptyList()) {
         val col = listCol ?: return
+        for (v in btnRows) v.visibility = View.GONE
+        btnRows.clear()
         val parsed = if (user) Rich.Parsed(msg0, emptyList()) else Rich.parse(msg0)
         val msg = parsed.text
         val box = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
@@ -1667,17 +1670,10 @@ class CompanionService : Service() {
             textSize = 15f
             setLineSpacing(0f, 1.12f)
             setLinkTextColor(Theme.ac2)
-            if (user) {
-                setTextColor(Theme.onAc)
-                setPadding(dp(13), dp(8), dp(13), dp(8))
-                maxWidth = (screen().first * 0.72f).toInt()
-                val r = dp(18).toFloat(); val k = dp(5).toFloat()
-                background = GradientDrawable().apply { setColor(Theme.ac); cornerRadii = floatArrayOf(r, r, r, r, k, k, r, r) }
-            } else {
-                setTextColor(0xFFF2F3F5.toInt())
-                setPadding(dp(2), dp(2), dp(10), dp(2))
-                maxWidth = (screen().first * 0.88f).toInt()
-            }
+            setPadding(dp(14), dp(10), dp(14), dp(10))
+            maxWidth = (screen().first * 0.8f).toInt()
+            setTextColor(0xFFF2F3F5.toInt())
+            background = if (user) glass(0xFF2A2B30.toInt(), 0x33FFFFFF, 18) else glass(0xFF141518.toInt(), 0x22FFFFFF, 18)
             movementMethod = android.text.method.LinkMovementMethod.getInstance()
             setOnClickListener { info.visibility = if (info.visibility == View.GONE) View.VISIBLE else View.GONE }
             setOnLongClickListener { copyText(msg); true }
@@ -1695,24 +1691,36 @@ class CompanionService : Service() {
         }
         for (att in files) {
             val save = { Thread { val ok = NanaFiles.saveToDownloads(this, att.file, att.name, att.mime); main.post { android.widget.Toast.makeText(this, if (ok) "Saved in Downloads/Nana" else "Could not save", android.widget.Toast.LENGTH_SHORT).show() } }.start(); Unit }
-            val bm = att.thumb
+            val bm = (if (att.isImage) try { Attach.decode(att.file, 900) } catch (e: Throwable) { null } else null) ?: att.thumb
+            val card = LinearLayout(this).apply {
+                orientation = LinearLayout.VERTICAL
+                setPadding(dp(8), dp(8), dp(8), dp(8))
+                background = glass(0xFF141518.toInt(), 0x22FFFFFF, 18)
+                layoutParams = LinearLayout.LayoutParams(dp(250), LinearLayout.LayoutParams.WRAP_CONTENT).apply { bottomMargin = dp(6); gravity = Gravity.START }
+            }
             if (bm != null) {
-                box.addView(android.widget.ImageView(this).apply {
-                    setImageBitmap(bm); scaleType = android.widget.ImageView.ScaleType.CENTER_CROP
-                    outlineProvider = object : android.view.ViewOutlineProvider() { override fun getOutline(v: View, o: android.graphics.Outline) { o.setRoundRect(0, 0, v.width, v.height, dp(14).toFloat()) } }
+                card.addView(android.widget.ImageView(this).apply {
+                    setImageBitmap(bm); adjustViewBounds = true; maxHeight = dp(320)
+                    scaleType = android.widget.ImageView.ScaleType.FIT_CENTER
+                    outlineProvider = object : android.view.ViewOutlineProvider() { override fun getOutline(v: View, o: android.graphics.Outline) { o.setRoundRect(0, 0, v.width, v.height, dp(12).toFloat()) } }
                     clipToOutline = true
-                    layoutParams = LinearLayout.LayoutParams(dp(220), dp(170)).apply { bottomMargin = dp(4); gravity = Gravity.START }
+                    layoutParams = LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT).apply { bottomMargin = dp(8) }
                     setOnClickListener { save() }
                 })
             }
-            box.addView(TextView(this).apply {
-                text = "\uD83D\uDCCE " + att.name + "  \u00B7  " + (if (att.size < 1048576) "${att.size / 1024 + 1} KB" else "%.1f MB".format(att.size / 1048576.0)) + "  \u00B7  Save"
-                textSize = 12.5f; setTextColor(Theme.ac2)
-                setPadding(dp(12), dp(8), dp(12), dp(8))
-                background = GradientDrawable().apply { setColor(0x22FFFFFF); cornerRadius = dp(12).toFloat() }
+            val rowF = LinearLayout(this).apply {
+                orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL
+                setPadding(dp(12), dp(9), dp(12), dp(9))
+                background = glass(0xFF1B1C20.toInt(), 0x22FFFFFF, 12)
                 setOnClickListener { save() }
-                layoutParams = LinearLayout.LayoutParams(LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT).apply { bottomMargin = dp(4) }
-            })
+            }
+            rowF.addView(TextView(this).apply {
+                text = att.name.replace(Regex("^\\d{8,}_"), ""); textSize = 13f; setTextColor(0xFFE8E9EC.toInt())
+                maxLines = 1; ellipsize = android.text.TextUtils.TruncateAt.MIDDLE
+            }, LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f))
+            rowF.addView(TextView(this).apply { text = "Save"; textSize = 13f; setTextColor(Theme.ac2); setPadding(dp(12), 0, 0, 0) })
+            card.addView(rowF, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT))
+            box.addView(card)
         }
         if (msg.isNotBlank() || (thumbs.isEmpty() && files.isEmpty())) box.addView(t)
         if (parsed.btns.isNotEmpty()) {
@@ -1725,12 +1733,13 @@ class CompanionService : Service() {
                     setPadding(dp(13), dp(7), dp(13), dp(7))
                     background = glass(0x14FFFFFF, Theme.alpha(Theme.ac, 0x77), 16)
                     setOnClickListener {
-                        if (b.open) openUrl(b.value) else { hs.visibility = View.GONE; sendUserText(b.value, false) }
+                        hs.visibility = View.GONE; if (b.open) openUrl(b.value) else sendUserText(b.value, false)
                     }
                 }, LinearLayout.LayoutParams(LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT).apply { rightMargin = dp(6) })
             }
             hs.addView(rowB)
             box.addView(hs)
+            btnRows.add(hs)
         }
         box.addView(info)
         col.addView(box, LinearLayout.LayoutParams(
@@ -1827,8 +1836,10 @@ class CompanionService : Service() {
     private fun onReply(res: Router.Result, voice: Boolean) {
         endTyping(true)
         val (mood, clean) = parseMood(res.text)
-        ChatStore.add(this, "assistant", clean, "overlay")
-        addMsg(clean, false, "via ${res.provider.name} · ${res.ms}ms")
+        if (!ChatStore.dupOfMedia(this, clean)) {
+            ChatStore.add(this, "assistant", clean, "overlay")
+            addMsg(clean, false, "via ${res.provider.name} · ${res.ms}ms")
+        }
         if (!panelOpen) island?.peek(clean.replace("\n", " ").take(46))
         val mode = cfg.persona.ttsMode
         say(clean, mood, spoken = Call.active || mode == "always" || (mode == "voice" && voice))
