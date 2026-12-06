@@ -1646,11 +1646,43 @@ class CompanionService : Service() {
     private fun pressable(v: View) {
         v.setOnTouchListener { x, e ->
             when (e.actionMasked) {
-                android.view.MotionEvent.ACTION_DOWN -> x.animate().scaleX(0.93f).scaleY(0.93f).setDuration(90).start()
+                android.view.MotionEvent.ACTION_DOWN -> {
+                    x.animate().scaleX(0.93f).scaleY(0.93f).setDuration(90).start()
+                    x.performHapticFeedback(android.view.HapticFeedbackConstants.CLOCK_TICK)
+                }
                 android.view.MotionEvent.ACTION_UP, android.view.MotionEvent.ACTION_CANCEL ->
                     x.animate().scaleX(1f).scaleY(1f).setDuration(220).setInterpolator(android.view.animation.OvershootInterpolator(3f)).start()
             }
             false
+        }
+    }
+
+    /** New replies appear as if typed: the text is already laid out, the unrevealed part is see-through, so the bubble never jumps. */
+    private fun reveal(t: TextView, src: CharSequence) {
+        val n = src.length
+        if (n < 12) return
+        val on = try { Settings.Global.getFloat(contentResolver, Settings.Global.ANIMATOR_DURATION_SCALE, 1f) > 0f } catch (e: Exception) { true }
+        if (!on) return
+        t.setText(src, TextView.BufferType.SPANNABLE)
+        val live = t.text as? android.text.Spannable ?: return
+        var span: android.text.style.ForegroundColorSpan? = null
+        fun upto(k: Int) {
+            span?.let { live.removeSpan(it) }
+            span = null
+            if (k < n) {
+                val sp = android.text.style.ForegroundColorSpan(0x00000000)
+                live.setSpan(sp, k, n, android.text.Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
+                span = sp
+            }
+        }
+        upto(0)
+        android.animation.ValueAnimator.ofInt(0, n).apply {
+            duration = (n * 14L).coerceIn(350L, 1500L)
+            startDelay = 120
+            interpolator = android.view.animation.DecelerateInterpolator(1.2f)
+            addUpdateListener { upto(it.animatedValue as Int) }
+            addListener(object : android.animation.AnimatorListenerAdapter() { override fun onAnimationEnd(an: android.animation.Animator) { upto(n) } })
+            start()
         }
     }
 
@@ -1693,6 +1725,7 @@ class CompanionService : Service() {
             setOnClickListener { info.visibility = if (info.visibility == View.GONE) View.VISIBLE else View.GONE }
             setOnLongClickListener { copyText(msg); true }
         }
+        if (!user && meta != null && meta.startsWith("via ") && msg.length <= 600) reveal(t, md(msg))
         for (bm in thumbs) {
             box.addView(android.widget.ImageView(this).apply {
                 setImageBitmap(bm)
