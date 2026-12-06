@@ -367,6 +367,7 @@ class CompanionService : Service() {
     override fun onDestroy() {
         dead = true
         ChatBus.post = null
+        ChatBus.ask = null
         running = false
         Call.stop()
         Ears.stopAll()
@@ -1487,6 +1488,7 @@ class CompanionService : Service() {
         panelV = Theme.version
         panel = root; scroll = sc; listCol = col; input = et; micBtn = mic; sendBtn = send; subtitle = sub
         ChatBus.post = { t, fs -> if (listCol == null) false else { main.post { addMsg(t, false, null, emptyList(), fs) }; true } }
+        ChatBus.ask = { t -> main.post { if (!dead) sendUserText(t, false) } }
         val (sw, sh) = screen()
         panelLp = WindowManager.LayoutParams(
             sw - dp(16), (sh * 0.5f).toInt(),

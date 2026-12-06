@@ -14,6 +14,8 @@ import java.util.UUID
 /** Lets a tool put a bubble with files into the open chat. Set by CompanionService while its chat panel exists. */
 object ChatBus {
     @Volatile var post: ((String, List<Att>) -> Boolean)? = null
+    /** Visual Mode asks Nana a question through this (the overlay's "Ask Nana" button). */
+    @Volatile var ask: ((String) -> Unit)? = null
 }
 
 /**
