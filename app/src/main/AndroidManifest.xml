@@ -37,7 +37,7 @@
 
     <application
         android:allowBackup="false"
-        android:icon="@drawable/ic_launcher"
+        android:icon="@mipmap/ic_launcher"
         android:label="Nana"
         android:theme="@android:style/Theme.Material.NoActionBar"
         android:usesCleartextTraffic="true">
@@ -58,7 +58,7 @@
         <activity
             android:name=".SummonActivity"
             android:exported="true"
-            android:icon="@drawable/ic_launcher"
+            android:icon="@mipmap/ic_launcher"
             android:label="Call Nana"
             android:excludeFromRecents="true"
             android:taskAffinity=""
