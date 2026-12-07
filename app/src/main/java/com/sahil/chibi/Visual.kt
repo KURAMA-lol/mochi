@@ -52,6 +52,7 @@ object Visual {
         val spec = try { VisualSpec.parse(a) } catch (e: Exception) { return "Error: bad drawing spec (" + (e.message ?: "") + ")." }
         if (spec.kind == "diagram" && spec.nodes.isEmpty()) return "Error: give nodes (and edges), or flow like \"A -> B -> C\"."
         if (spec.kind != "diagram" && spec.data.isEmpty()) return "Error: a chart needs data like [{\"label\":\"A\",\"value\":3}]."
+        ImageFind.prefetch(app, spec.nodes.filter { it.shape == "image" }.map { it.img })
         Handler(Looper.getMainLooper()).post {
             try {
                 cur?.close()
@@ -73,6 +74,7 @@ class VNode(val id: String, val label: String, val shape: String, val note: Stri
     var w = 0f
     var h = 0f
     var bmp: Bitmap? = null
+    @Volatile var failed = false
     var lines: List<String> = emptyList()
 }
 
@@ -519,6 +521,14 @@ class DiagramView(
                     canvas.drawBitmap(b, null, dst, bp)
                     canvas.restoreToCount(save)
                 }
+                if (n.bmp == null) {
+                    val pp = Paint(Paint.ANTI_ALIAS_FLAG)
+                    pp.color = withA(n.color, a)
+                    pp.textAlign = Paint.Align.CENTER
+                    pp.textSize = 44f * d
+                    pp.typeface = android.graphics.Typeface.DEFAULT_BOLD
+                    canvas.drawText(n.label.take(1).uppercase(), r.centerX(), r.centerY() + 15f * d, pp)
+                }
                 canvas.drawRoundRect(r, 14f * d, 14f * d, line)
                 drawLines(canvas, n, -hh + side + 6f * d, lh)
             }
@@ -917,29 +927,7 @@ class VisualOverlay(private val ctx: Context, private val spec: VSpec, private v
         }.start()
     }
 
-    private val imgPool = java.util.concurrent.Executors.newFixedThreadPool(4)
-
-    private fun fetch(u: String): Bitmap? = try {
-        val cn = URL(u).openConnection() as HttpURLConnection
-        cn.connectTimeout = 6000; cn.readTimeout = 8000
-        cn.setRequestProperty("User-Agent", "Mozilla/5.0 NanaVisual")
-        val bytes = cn.inputStream.use { it.readBytes() }
-        val o = BitmapFactory.Options()
-        o.inJustDecodeBounds = true
-        BitmapFactory.decodeByteArray(bytes, 0, bytes.size, o)
-        var ss = 1
-        while (o.outWidth / ss > 700) ss *= 2
-        val o2 = BitmapFactory.Options(); o2.inSampleSize = ss
-        val b = BitmapFactory.decodeByteArray(bytes, 0, bytes.size, o2)
-        if (b != null && b.width >= 48 && b.height >= 48) b else null
-    } catch (e: Throwable) { null }
-
-    private fun resolve(phrase: String): Bitmap? {
-        val out = try { Search.run(ctx, phrase + " png transparent", "images") } catch (e: Throwable) { return null }
-        val urls = Regex("image:\\s*(https?://\\S+)").findAll(out).map { it.groupValues[1] }.take(4).toList()
-        for (u in urls) { if (closed) return null; val b = fetch(u); if (b != null) return b }
-        return null
-    }
+    private val imgPool = java.util.concurrent.Executors.newFixedThreadPool(8)
 
     private fun loadImages() {
         for (n in spec.nodes) {
@@ -947,12 +935,12 @@ class VisualOverlay(private val ctx: Context, private val spec: VSpec, private v
             imgPool.execute {
                 val bm: Bitmap? = try {
                     when {
-                        n.img.startsWith("http") -> fetch(n.img)
+                        n.img.startsWith("http") -> ImageFind.fetch(n.img)
                         n.img.startsWith("/") -> Attach.decode(File(n.img), 500)
-                        else -> resolve(n.img)
+                        else -> ImageFind.load(ctx, n.img).get(14, java.util.concurrent.TimeUnit.SECONDS)
                     }
                 } catch (e: Throwable) { null }
-                if (bm != null) main.post { n.bmp = bm; view?.invalidate() }
+                if (bm != null) main.post { n.bmp = bm; view?.invalidate() } else main.post { n.failed = true; view?.invalidate() }
             }
         }
     }
