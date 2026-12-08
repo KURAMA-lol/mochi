@@ -341,7 +341,7 @@ class DiagramView(
     var sketch = false
     val order: List<VNode> get() = steps.mapNotNull { it.node }
     fun spotlight(n: VNode?) { spot = n; postInvalidate() }
-    fun setSketch(b: Boolean) { sketch = b; postInvalidate() }
+    fun useSketch(b: Boolean) { sketch = b; postInvalidate() }
 
     init {
         text.typeface = Typeface.DEFAULT
@@ -952,8 +952,8 @@ class VisualOverlay(private val ctx: Context, private val spec: VSpec, private v
                 t.setPadding(dp(14), dp(7), dp(14), dp(7))
                 seg.addView(t)
             }
-            tDiag.setOnClickListener { v.setSketch(false); paintSeg(false) }
-            tHand.setOnClickListener { v.setSketch(true); paintSeg(true) }
+            tDiag.setOnClickListener { v.useSketch(false); paintSeg(false) }
+            tHand.setOnClickListener { v.useSketch(true); paintSeg(true) }
             paintSeg(false)
             r.addView(seg, FrameLayout.LayoutParams(-2, -2, Gravity.TOP or Gravity.START).apply { topMargin = statusBar() + dp(100); leftMargin = dp(16) })
         }
