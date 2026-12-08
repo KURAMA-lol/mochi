@@ -26,6 +26,9 @@ object MediaFetch {
     fun fetch(c: Context, url: String, name: String, caption: String): String {
         val u0 = url.trim()
         if (!(u0.startsWith("http://") || u0.startsWith("https://"))) return "Error: needs a full http(s) link."
+        val ext = u0.substringBefore('#').substringBefore('?').substringAfterLast('/', "").substringAfterLast('.', "").lowercase()
+        val others = setOf("mp4", "webm", "mov", "mkv", "m4v", "mp3", "m4a", "wav", "ogg", "opus", "pdf", "zip", "apk", "txt", "csv", "json", "docx", "xlsx", "pptx", "gif")
+        if (ext !in others && !(u0.startsWith("https://") && ext in setOf("jpg", "jpeg", "png", "webp"))) return "Skipped: that is not a direct https image link ending in .jpg, .png or .webp. Do not show a photo for this; draw it with visual_show instead."
         var cur = u0
         var con: HttpURLConnection? = null
         try {

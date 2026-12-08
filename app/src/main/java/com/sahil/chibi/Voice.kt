@@ -101,7 +101,7 @@ object Voice {
                 mp.setDataSource(f.absolutePath)
                 mp.setOnCompletionListener { m -> m.release(); if (player === m) player = null; latch.countDown() }
                 mp.setOnErrorListener { m, _, _ -> m.release(); if (player === m) player = null; latch.countDown(); true }
-                mp.setOnPreparedListener { m -> m.start() }
+                mp.setOnPreparedListener { m -> if (!paused) m.start() }
                 player = mp
                 mp.prepareAsync()
             } catch (e: Exception) {
@@ -110,13 +110,44 @@ object Voice {
         }
         var waited = 0
         while (!latch.await(100, java.util.concurrent.TimeUnit.MILLISECONDS)) {
-            waited += 100
+            if (!paused) waited += 100
             if (myGen != gen || waited > 90000) break
         }
         f.delete()
     }
 
-    fun stop() { gen++; busy = false; main.post { stopPlayer() } }
+    @Volatile var paused = false
+    fun pause() { paused = true; main.post { try { player?.pause() } catch (e: Exception) {} } }
+    fun resume() { paused = false; main.post { try { player?.start() } catch (e: Exception) {} } }
+
+    /** Speaks the parts one after another. onSeg(i) runs on the main thread just before part i is heard, so the screen can follow along. */
+    fun speakSegments(ctx: Context, parts: List<String>, onSeg: (Int) -> Unit, onEnd: () -> Unit) {
+        val my = ++gen
+        paused = false
+        Thread {
+            val ex = java.util.concurrent.Executors.newSingleThreadExecutor()
+            busy = true
+            try {
+                val futs = parts.map { p -> val cl = clean(p); if (cl.isBlank()) null else ex.submit<ByteArray> { Speech.synth(ctx, cl) } }
+                for (i in futs.indices) {
+                    if (my != gen) break
+                    val a: ByteArray? = try { futs[i]?.get() } catch (e: Throwable) { null }
+                    if (my != gen) break
+                    main.post { if (my == gen) onSeg(i) }
+                    if (a != null) playAndWait(ctx, a, my) else {
+                        var w = 0
+                        while (w < 1600 && my == gen) { Thread.sleep(100); if (!paused) w += 100 }
+                    }
+                }
+            } catch (e: Throwable) {
+            } finally {
+                ex.shutdownNow()
+                if (my == gen) { busy = false; main.post { onEnd() } }
+            }
+        }.start()
+    }
+
+    fun stop() { gen++; busy = false; paused = false; main.post { stopPlayer() } }
 
     private fun stopPlayer() {
         try { player?.release() } catch (e: Exception) {}

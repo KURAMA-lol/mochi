@@ -135,13 +135,22 @@ object ChatStore {
     }
     private fun writeMedia(l: List<Media>): JSONArray { val a = JSONArray(); l.forEach { a.put(JSONObject().put("p", it.path).put("n", it.name).put("t", it.mime).put("z", it.size)) }; return a }
 
+    private val TAGS = Regex("<\\s*/?\\s*(image|img)\\b[^>]*>?|image_agent_tag_\\d+", RegexOption.IGNORE_CASE)
+
+    /** Models sometimes print a raw <Image ... /> tag. It must never reach the screen. */
+    fun scrubTags(t: String): String {
+        if (!TAGS.containsMatchIn(t)) return t
+        val x = t.replace(TAGS, "").replace(Regex("\\n{3,}"), "\n\n").trim()
+        return if (x.isBlank()) "Done." else x
+    }
+
     fun add(c: Context, role: String, text: String, src: String, media: List<Media> = emptyList()): M {
         ensure(c)
         val m: M
         synchronized(msgs) {
             val l = msgs.lastOrNull()
             if (role == "assistant" && media.isEmpty() && text.isNotBlank() && l != null && l.role == "assistant" && l.media.isNotEmpty() && l.text.trim().equals(text.trim(), true)) return l
-            m = M(nextId++, role, text, System.currentTimeMillis(), src, media)
+            m = M(nextId++, role, if (role == "assistant") scrubTags(text) else text, System.currentTimeMillis(), src, media)
             msgs.add(m)
             while (msgs.size > 100) msgs.removeAt(0)
         }

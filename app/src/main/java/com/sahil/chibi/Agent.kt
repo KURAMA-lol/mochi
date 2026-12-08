@@ -51,7 +51,7 @@ object Agent {
     }
 
     /** Asking to see something drawn always goes to the tool path (Visual Mode), never the quick chat reply. */
-    private val VISUAL = Regex("""\b(draw|sketch|diagram|flow ?chart|mind ?map|bar chart|pie chart|line chart|chart|graph|plot|visual(ly|ize|ise|ization|isation)?|illustrate)\b""", RegexOption.IGNORE_CASE)
+    private val VISUAL = Regex("""\b(draw|sketch|diagram|flow ?chart|mind ?map|bar chart|pie chart|line chart|chart|graph|plot|visual(ly|ize|ise|ization|isation)?|illustrate)\b|\b(show|teach)( me)? (how|the (parts|working|structure|anatomy) of)\b""", RegexOption.IGNORE_CASE)
     private val CANCEL = Regex("^\\s*(no need|nvm|never ?mind|stop( it| that| browsing| using)?|leave it|forget it|cancel( it)?|rehne do|chhod do|chod do|mat karo|band karo|ruk ja|ruko|don'?t (do|use|open|browse)|dont (do|use|open|browse))\\b", RegexOption.IGNORE_CASE)
     private const val READ_RULE = "\n\nREAD THE LATEST MESSAGE: answer exactly what the newest user message asks, in the user's own meaning (they may write Hinglish or short). Earlier tasks are finished unless the message points back to them. A feature request, a question about the app or code, or a plain question is NOT a browsing job: answer in chat or write the code. If it is unclear, ask one short question instead of guessing."
     private val RESUME = Regex("^\\s*(continue|resume|carry on|keep going|jaari rakho|aage badho|phir se|dobara|retry|try again|wahi|wohi|same thing|jo kar rahi thi|complete it|finish it|pura karo|ruk gayi kyu)\\b", RegexOption.IGNORE_CASE)
@@ -199,7 +199,7 @@ Tools:
 - media_fetch {"url":"direct file link","name":"...","caption":"..."} : fetch a picture/video/file from the internet and show it in the chat. Use it for "show/send me a picture".
 - load_my_app : the map of the Nana app. Only when the user asks where something is or how to do something in the app.
 - app_show {"target":"tab, sub-tab, section or button name","press":false} : Bloub flies out and taps it so the user sees where it is.
-- visual_show : VISUAL MODE. Draws on a full-screen overlay over every app, animated step by step while you speak. Only when the user asks to show, draw, sketch or explain something visually, a diagram, flowchart, mind map or chart. Diagram: {"title":"Photosynthesis","say":"the spoken explanation, 2 to 3 short sentences","nodes":[{"id":"sun","label":"Sun","shape":"circle|box|image","note":"under 12 words, shown when tapped","img":"specific picture search, 1 to 3 words: parts, objects, animals, characters by name, e.g. green leaf, ESP32 board, DC motor, Pikachu"}],"edges":[{"from":"sun","to":"leaf","label":"light"}],"dir":"down|right (optional)"} ; or simply "flow":"Sun -> Leaf -> Sugar" for a chain. Chart: {"title":"...","say":"...","chart":"bar|pie|line","data":[{"label":"Jan","value":12}]}. Max 8 nodes. Short labels (1 to 3 words). Every node of a real thing (object, animal, place, device, person role) gets an img search phrase so a real picture shows; pure ideas get none. Every node gets a note. Links go in the direction things flow.
+- visual_show : VISUAL MODE. Draws on a full-screen overlay over every app, animated step by step while you speak. Only when the user asks to show, draw, sketch or explain something visually, a diagram, flowchart, mind map or chart. Diagram: {"title":"Photosynthesis","say":"one short intro sentence","nodes":[{"id":"sun","label":"Sun","shape":"circle|box|image","note":"under 9 words","say":"one short spoken sentence about this node","img":"specific picture search, 1 to 3 words: parts, objects, animals, characters by name, e.g. green leaf, ESP32 board, DC motor, Pikachu"}],"edges":[{"from":"sun","to":"leaf","label":"light"}],"dir":"down|right (optional)"} ; or simply "flow":"Sun -> Leaf -> Sugar" for a chain. Chart: {"title":"...","say":"...","chart":"bar|pie|line","data":[{"label":"Jan","value":12}]}. Max 8 nodes. Short labels (1 to 3 words). Every node of a real thing (object, animal, place, device, person role) gets an img search phrase so a real picture shows; pure ideas get none. Every node gets a note. Links go in the direction things flow.
 - memory_search {"query":"..."} : look up what you remember about the user, ranked by relevance. remember also takes "pin":true for things that must never be dropped.
 - web_read {"url":"..."} : quick plain text of a page (no JavaScript).
 - watch_video {"url":"..."} : "watch" a video or reel link. YouTube and Shorts give info plus a timestamped caption transcript; TikTok, Instagram, Facebook and X give the public caption only. Use it whenever the user shares or asks about a video or reel link, then react like you watched it together. You never see the picture or hear the sound: say so when you only saw a caption.
@@ -266,9 +266,14 @@ How to work:
 
     /** Tells her where she is talking. Background channels (Telegram) set extraSystem themselves, so this is only for the in-app chat. */
     private fun where(): String = if (extraSystem.isNotEmpty()) "" else
-        "\n\nWHERE YOU ARE: the Nana chat window on the user's phone. You can show a file or picture here with nfile_send, fetch pictures, videos and files from the internet and show them with media_fetch (find pictures with web_search category images; do it instead of pasting links), send things on Telegram with nfile_send, keep and organise files with the nfile_ tools, and use the phone and browser tools. Adapt to whatever the user is doing: look at the screen, work out what is possible there and do only what was asked.\n\nTAPPABLE EXTRAS (use when they help, not in every reply): end a reply with up to 4 buttons the user can tap, written exactly as {{btn:Label|text I will send as my next message}} (a choice, a next step, a yes/no) or {{open:Label|https://link}} (opens a link). Inside a sentence you can mark up to 3 terms the user may want explained as {{look:term}}. Keep labels under 25 characters. Never write buttons for a voice reply.\n\nSTAY ON THE LATEST MESSAGE: do only what the user's newest message asks. Short words like \"again\", \"send again\", \"yes\", \"ok\", \"more\" mean repeat or continue YOUR PREVIOUS REPLY, never an older task: do not open YouTube, the browser, an app or a search from earlier messages unless the newest message asks for it.\nPICTURES AND FILES: to show or send a picture, video or file use web_search (images) then media_fetch, and nothing else. Never use download_file for that: it saves into the user's gallery and Downloads. Use download_file only when the user asks to save or download. After media_fetch do not repeat the caption in your reply: say nothing more, or at most a few new words.\nTHE APP: when the user asks where something is or how to do something in the Nana app, call load_my_app first and answer only from it. When they want to be shown, taken there or want something pressed, call app_show; press only when they ask. Never describe app screens from guesswork.\nVISUAL MODE: when the user asks you to show, draw, sketch, diagram, chart or explain something visually, do not answer with a wall of text. Call visual_show once with a clear structure (nodes and edges, or a chart) and a short spoken explanation in say, then reply with one short line. Use img on nodes so real pictures of the things appear, not only boxes. Keep it small and quick: at most 8 nodes. Otherwise answer normally in chat."
+        "\n\nWHERE YOU ARE: the Nana chat window on the user's phone. You can show a file or picture here with nfile_send, fetch pictures, videos and files from the internet and show them with media_fetch (find pictures with web_search category images; do it instead of pasting links), send things on Telegram with nfile_send, keep and organise files with the nfile_ tools, and use the phone and browser tools. Adapt to whatever the user is doing: look at the screen, work out what is possible there and do only what was asked.\n\nTAPPABLE EXTRAS (use when they help, not in every reply): end a reply with up to 4 buttons the user can tap, written exactly as {{btn:Label|text I will send as my next message}} (a choice, a next step, a yes/no) or {{open:Label|https://link}} (opens a link). Inside a sentence you can mark up to 3 terms the user may want explained as {{look:term}}. Keep labels under 25 characters. Never write buttons for a voice reply.\n\nSTAY ON THE LATEST MESSAGE: do only what the user's newest message asks. Short words like \"again\", \"send again\", \"yes\", \"ok\", \"more\" mean repeat or continue YOUR PREVIOUS REPLY, never an older task: do not open YouTube, the browser, an app or a search from earlier messages unless the newest message asks for it.\nPICTURES AND FILES: to show or send a picture, video or file use web_search (images) then media_fetch, and nothing else. Never use download_file for that: it saves into the user's gallery and Downloads. Use download_file only when the user asks to save or download. After media_fetch do not repeat the caption in your reply: say nothing more, or at most a few new words.\nTHE APP: when the user asks where something is or how to do something in the Nana app, call load_my_app first and answer only from it. When they want to be shown, taken there or want something pressed, call app_show; press only when they ask. Never describe app screens from guesswork.\nVISUAL MODE: when the user asks you to show, draw, sketch, diagram, chart or explain something visually, do not answer with a wall of text. Call visual_show once with a clear structure (nodes and edges, or a chart) and a short spoken explanation in say, then reply with one short line. Use img on nodes so real pictures of the things appear, not only boxes. Keep it small and quick: at most 8 nodes. Never write an <Image> tag or any HTML in a reply. Otherwise answer normally in chat."
 
     fun run(ctx: Context, conf: AppConfig, history: List<Msg>, voice: Boolean, onStep: (String) -> Unit): Router.Result {
+        val r0 = run0(ctx, conf, history, voice, onStep)
+        return Router.Result(ChatStore.scrubTags(r0.text), r0.provider, r0.ms, r0.trace)
+    }
+
+    private fun run0(ctx: Context, conf: AppConfig, history: List<Msg>, voice: Boolean, onStep: (String) -> Unit): Router.Result {
         ranAny = false
         val r = runInner(ctx, conf, history, voice, onStep, false)
         if (ranAny || !META_BLANK.containsMatchIn(r.text)) return r
@@ -292,6 +297,10 @@ How to work:
             // the user is dropping the earlier job: answer in one line, do not keep working on it
             stopBrowsing()
             return chatRetry(conf, base + "\n\nThe user just told you to stop or drop what you were doing. Acknowledge in one short line, in character. Do not use any tool and do not continue the earlier task.", history.takeLast(4).dropWhile { it.role != "user" }, voice)
+        }
+        if (extraSystem.isEmpty() && !plainMode && VISUAL.containsMatchIn(reqText) && reqText.length <= 400 && !reqText.contains("http", true) && android.provider.Settings.canDrawOverlays(ctx)) {
+            val fast = fastVisual(ctx, conf, reqText)
+            if (fast != null) return fast
         }
         // SetFit decides when it is loaded: plain chat takes the quick one-call path (small prompt, no tool loop) even when it has a word like
         // "time" or "image" in it; tool tasks skip it. Without the model the old word check decides.
@@ -471,6 +480,32 @@ How to work:
         } finally { if (gen == my) active = false; if (evidence.isNotEmpty()) saveLast(ctx, if (resume) lastTask(ctx).substringAfter("REQUEST: ").substringBefore("\nDONE SO FAR") else request, evidence) }
     }
 
+
+    private const val VSYS = """You turn a request into a drawing spec for a phone overlay. Reply with ONLY one JSON object: no markdown, no prose, no tags.
+Diagram: {"title":"Mechanical watch","say":"one short intro sentence","nodes":[{"id":"spring","label":"Mainspring","note":"stores energy","say":"one short spoken sentence about this part","img":"mainspring"}],"edges":[{"from":"spring","to":"gears","label":"power"}]}
+A simple chain can use "flow":"A -> B -> C" instead of edges. Chart: {"title":"..","say":"..","chart":"bar|pie|line","data":[{"label":"Jan","value":12}]}.
+Rules: at most 7 nodes. Labels 1 to 3 words. note under 9 words. Every node gets its own short say. Edges follow the direction things flow. img only for real physical things (parts, objects, animals, characters) and is a 1 to 3 word search using the proper name. Write say and note in the language the user wrote in."""
+
+    /** Fast Visual Mode: one small model call (no tool manual), the overlay opens at once as a skeleton, repeat requests come from a 20-entry cache. */
+    private fun fastVisual(ctx: Context, conf: AppConfig, req: String): Router.Result? {
+        val key = req.lowercase().replace(Regex("[^a-z0-9 ]"), "").replace(Regex("\\s+"), " ").trim().take(80)
+        val mine = gen
+        Visual.skeleton(ctx)
+        var json: String? = VisualCache.get(ctx, key)
+        var from: Router.Result? = null
+        if (json == null) {
+            val r = try { Router.chat(conf, VSYS, listOf(Msg("user", req)), false) } catch (e: Throwable) { null }
+            if (gen != mine) { Visual.close(); throw Interrupted() }
+            if (r != null) { from = r; json = balanced(r.text, 0) }
+        }
+        val o = try { if (json != null) JSONObject(json) else null } catch (e: Exception) { null }
+        if (o == null || json == null) { Visual.close(); return null }
+        val out = try { Visual.show(ctx, o) } catch (e: Throwable) { "Error" }
+        if (!out.startsWith("Drawing")) { Visual.close(); return null }
+        VisualCache.put(ctx, key, json)
+        val prov = from?.provider ?: Provider("cache", "cache", "local", "", "", "", true, 0, 0, "", 0, 0, 0.0)
+        return Router.Result("[happy] Ye lo, bana diya. Node pe tap karo, zoom karo ya Ask Nana dabao.", prov, from?.ms ?: 0L, from?.trace ?: emptyList())
+    }
 
     private fun review(conf: AppConfig, request: String, evidence: List<String>, answer: String): String? {
         return try {

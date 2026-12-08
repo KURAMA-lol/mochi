@@ -66,6 +66,37 @@ object Visual {
     }
 
     fun close() { Handler(Looper.getMainLooper()).post { cur?.close() } }
+
+    /** Opens a grey placeholder overlay straight away so the screen answers before the model has finished. */
+    fun skeleton(c: Context) {
+        val app = c.applicationContext
+        if (!Settings.canDrawOverlays(app)) return
+        val spec = try { VisualSpec.parse(JSONObject().put("title", "Drawing it…").put("flow", "· -> ·· -> ··· -> ····")) } catch (e: Exception) { return }
+        Handler(Looper.getMainLooper()).post {
+            try {
+                cur?.close()
+                val o = VisualOverlay(app, spec, true) { if (cur != null) cur = null }
+                cur = o
+                o.open()
+            } catch (e: Throwable) { cur = null }
+        }
+    }
+}
+
+/** The last 20 drawing specs, so asking for the same thing again is instant. */
+object VisualCache {
+    private fun p(c: Context) = c.applicationContext.getSharedPreferences("visual_cache", Context.MODE_PRIVATE)
+    fun get(c: Context, key: String): String? = p(c).getString("k_" + key, null)
+    fun put(c: Context, key: String, json: String) {
+        val sp = p(c)
+        val order = try { org.json.JSONArray(sp.getString("order", "[]")) } catch (e: Exception) { org.json.JSONArray() }
+        val list = ArrayList<String>()
+        for (i in 0 until order.length()) { val k = order.optString(i); if (k != key) list.add(k) }
+        list.add(key)
+        val ed = sp.edit()
+        while (list.size > 20) { ed.remove("k_" + list.removeAt(0)) }
+        ed.putString("k_" + key, json).putString("order", org.json.JSONArray(list).toString()).apply()
+    }
 }
 
 class VNode(val id: String, val label: String, val shape: String, val note: String, val img: String, val color: Int) {
@@ -76,6 +107,8 @@ class VNode(val id: String, val label: String, val shape: String, val note: Stri
     var bmp: Bitmap? = null
     @Volatile var failed = false
     var lines: List<String> = emptyList()
+    var say = ""
+    var desc = ""
 }
 
 class VEdge(val a: VNode, val b: VNode, val label: String)
@@ -134,7 +167,7 @@ object VisualSpec {
                     val label = v.optString("label", v.optString("id", "")).trim()
                     if (label.isEmpty()) continue
                     val id = v.optString("id", label).trim().ifEmpty { label }
-                    if (find(id) == null) make(id, label, v.optString("shape", "box").lowercase(), v.optString("note", ""), v.optString("img", v.optString("image", "")))
+                    if (find(id) == null) make(id, label, v.optString("shape", "box").lowercase(), v.optString("note", ""), v.optString("img", v.optString("image", ""))).say = v.optString("say", "").trim()
                 } else if (v is String && v.isNotBlank()) {
                     if (find(v) == null) make(v.trim(), v.trim(), "box", "", "")
                 }
@@ -188,10 +221,13 @@ object VisualLayout {
             var tw = 0f
             for (l in n.lines) tw = max(tw, p.measureText(l))
             val lh = p.fontSpacing
+            n.desc = if (n.shape == "circle" || n.note.isBlank()) "" else (if (n.note.length > 24) n.note.take(23).trimEnd() + "…" else n.note)
+            val dh = if (n.desc.isEmpty()) 0f else 15f * d
+            if (n.desc.isNotEmpty()) tw = max(tw, min(p.measureText(n.desc) * 0.82f, 150f * d))
             when (n.shape) {
-                "image" -> { n.w = max(104f * d, tw + 16f * d); n.h = 104f * d + n.lines.size * lh + 8f * d }
+                "image" -> { n.w = max(120f * d, tw + 16f * d); n.h = 120f * d + n.lines.size * lh + 8f * d + dh }
                 "circle" -> { val dia = max(76f * d, max(tw + 30f * d, n.lines.size * lh + 30f * d)); n.w = dia; n.h = dia }
-                else -> { n.w = max(tw + 30f * d, 84f * d); n.h = n.lines.size * lh + 22f * d }
+                else -> { n.w = max(tw + 30f * d, 84f * d); n.h = n.lines.size * lh + 22f * d + dh }
             }
         }
     }
@@ -299,6 +335,13 @@ class DiagramView(
     private val fill = Paint(Paint.ANTI_ALIAS_FLAG)
     private val line = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.STROKE; strokeCap = Paint.Cap.ROUND; strokeJoin = Paint.Join.ROUND }
     private val text = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = 0xFFF2F3F5.toInt(); textSize = 14f * d; textAlign = Paint.Align.CENTER }
+    private val sub = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = 0xFF9A9AA8.toInt(); textSize = 11.5f * d; textAlign = Paint.Align.CENTER }
+    private val hand: Typeface = Typeface.create("cursive", Typeface.NORMAL)
+    @Volatile var spot: VNode? = null
+    var sketch = false
+    val order: List<VNode> get() = steps.mapNotNull { it.node }
+    fun spotlight(n: VNode?) { spot = n; postInvalidate() }
+    fun setSketch(b: Boolean) { sketch = b; postInvalidate() }
 
     init {
         text.typeface = Typeface.DEFAULT
@@ -432,6 +475,7 @@ class DiagramView(
     }
 
     private fun drawDiagram(canvas: Canvas, p: Float) {
+        text.typeface = if (sketch) hand else Typeface.DEFAULT
         line.strokeWidth = 2.2f * d
         for (e in spec.edges) {
             val i = edgeStep[e] ?: continue
@@ -441,7 +485,7 @@ class DiagramView(
             val ex = ends[0] + (ends[2] - ends[0]) * easeOut(q)
             val ey = ends[1] + (ends[3] - ends[1]) * easeOut(q)
             line.color = withA(0xFFCFD3DA.toInt(), 0.9f)
-            canvas.drawLine(ends[0], ends[1], ex, ey, line)
+            if (sketch) wobbleLine(canvas, ends[0], ends[1], ex, ey, e.hashCode()) else canvas.drawLine(ends[0], ends[1], ex, ey, line)
             val ang = Math.atan2((ends[3] - ends[1]).toDouble(), (ends[2] - ends[0]).toDouble())
             val hl = 11f * d
             val hx = ex
@@ -475,68 +519,116 @@ class DiagramView(
         }
     }
 
+    private fun wobbleLine(c: Canvas, x1: Float, y1: Float, x2: Float, y2: Float, seed: Int) {
+        val r = java.util.Random(seed.toLong())
+        val dx = x2 - x1
+        val dy = y2 - y1
+        val len = max(1f, hypot(dx, dy))
+        val nx = -dy / len
+        val ny = dx / len
+        for (pass in 0..1) {
+            val j = (r.nextFloat() - 0.5f) * 5f * d
+            val k = (r.nextFloat() - 0.5f) * 7f * d
+            val pt = android.graphics.Path()
+            pt.moveTo(x1 + nx * j * 0.4f, y1 + ny * j * 0.4f)
+            pt.quadTo((x1 + x2) / 2f + nx * k, (y1 + y2) / 2f + ny * k, x2 + nx * j * 0.4f, y2 + ny * j * 0.4f)
+            c.drawPath(pt, line)
+        }
+    }
+
+    private fun roughRect(c: Canvas, r: RectF, rad: Float, seed: Int, fillIt: Boolean) {
+        if (!sketch) { c.drawRoundRect(r, rad, rad, if (fillIt) fill else line); return }
+        if (fillIt) { c.drawRoundRect(r, rad * 0.5f, rad * 0.5f, fill); return }
+        val rnd = java.util.Random(seed.toLong())
+        fun j(): Float = (rnd.nextFloat() - 0.5f) * 5f * d
+        for (pass in 0..1) {
+            val pt = android.graphics.Path()
+            pt.moveTo(r.left + j(), r.top + j())
+            pt.quadTo(r.centerX() + j(), r.top + j(), r.right + j(), r.top + j())
+            pt.quadTo(r.right + j(), r.centerY() + j(), r.right + j(), r.bottom + j())
+            pt.quadTo(r.centerX() + j(), r.bottom + j(), r.left + j(), r.bottom + j())
+            pt.quadTo(r.left + j(), r.centerY() + j(), r.left + j(), r.top + j())
+            c.drawPath(pt, line)
+        }
+    }
+
     private fun drawNode(canvas: Canvas, n: VNode, q: Float) {
         val s = max(0.01f, backOut(q))
         val a = min(1f, q * 2f)
+        val lit = spot === n
+        val sel = selected === n
         canvas.save()
         canvas.translate(n.x, n.y)
         canvas.scale(s, s)
+        if (lit) canvas.scale(1.07f, 1.07f)
         val hw = n.w / 2f
         val hh = n.h / 2f
-        val sel = selected === n
-        fill.color = withA((n.color and 0xFFFFFF) or (0x40 shl 24), a)
-        line.strokeWidth = (if (sel) 3.6f else 2.2f) * d
-        line.color = withA(if (sel) 0xFFFFFFFF.toInt() else n.color, a)
+        val rad = 16f * d
+        val box = RectF(-hw, -hh, hw, hh)
         val lh = text.fontSpacing
+        val dh = if (n.desc.isEmpty()) 0f else 15f * d
+        val seed = n.id.hashCode()
+        val img = n.shape == "image"
+        val circle = n.shape == "circle"
+        val accent = 0xFF7C5CFF.toInt()
+        val side = 120f * d
+        val body = if (img) RectF(-side / 2f, -hh, side / 2f, -hh + side) else box
+        if (!sketch) {
+            fill.color = withA(0xFF000000.toInt(), 0.22f * a)
+            canvas.drawRoundRect(RectF(body.left, body.top + 6f * d, body.right, body.bottom + 6f * d), rad, rad, fill)
+            fill.color = withA(0xFF000000.toInt(), 0.12f * a)
+            canvas.drawRoundRect(RectF(body.left - 2f * d, body.top + 2f * d, body.right + 2f * d, body.bottom + 11f * d), rad + 2f * d, rad + 2f * d, fill)
+        }
+        if (lit) {
+            line.strokeWidth = 9f * d
+            line.color = withA(accent, 0.38f * a)
+            canvas.drawRoundRect(RectF(body.left - 3f * d, body.top - 3f * d, body.right + 3f * d, body.bottom + 3f * d), rad + 3f * d, rad + 3f * d, line)
+        }
+        line.strokeWidth = (if (sel || lit) 3.4f else 2.2f) * d
+        line.color = withA(if (sel) 0xFFFFFFFF.toInt() else if (lit) accent else n.color, a)
         text.color = withA(0xFFF2F3F5.toInt(), a)
-        when (n.shape) {
-            "circle" -> {
-                canvas.drawOval(RectF(-hw, -hh, hw, hh), fill)
-                canvas.drawOval(RectF(-hw, -hh, hw, hh), line)
-                drawLines(canvas, n, -(n.lines.size * lh) / 2f, lh)
+        sub.color = withA(0xFF9A9AA8.toInt(), a)
+        if (circle) {
+            fill.color = withA(0xFF16161C.toInt(), a)
+            canvas.drawOval(box, fill)
+            if (sketch) canvas.drawOval(RectF(box.left + 2f * d, box.top - 2f * d, box.right - 2f * d, box.bottom + 2f * d), line)
+            canvas.drawOval(box, line)
+            drawLines(canvas, n, -(n.lines.size * lh) / 2f, lh)
+        } else if (img) {
+            val b = n.bmp
+            fill.color = withA(if (b != null) 0xFFF1F3F6.toInt() else ((n.color and 0xFFFFFF) or (0x55 shl 24)), a)
+            roughRect(canvas, body, 14f * d, seed, true)
+            if (b != null) {
+                val save = canvas.save()
+                val clip = android.graphics.Path()
+                clip.addRoundRect(body, 14f * d, 14f * d, android.graphics.Path.Direction.CW)
+                canvas.clipPath(clip)
+                val k = min(side / b.width, side / b.height) * 0.88f
+                val dw = b.width * k
+                val dh2 = b.height * k
+                val bp = Paint(Paint.FILTER_BITMAP_FLAG)
+                bp.alpha = (255 * a).toInt()
+                canvas.drawBitmap(b, null, RectF(body.centerX() - dw / 2f, body.centerY() - dh2 / 2f, body.centerX() + dw / 2f, body.centerY() + dh2 / 2f), bp)
+                canvas.restoreToCount(save)
+            } else {
+                val pp = Paint(Paint.ANTI_ALIAS_FLAG)
+                pp.color = withA(n.color, a)
+                pp.textAlign = Paint.Align.CENTER
+                pp.textSize = 44f * d
+                pp.typeface = Typeface.DEFAULT_BOLD
+                canvas.drawText(n.label.take(1).uppercase(), body.centerX(), body.centerY() + 15f * d, pp)
             }
-            "image" -> {
-                val side = 120f * d
-                val r = RectF(-side / 2f, -hh, side / 2f, -hh + side)
-                canvas.drawRoundRect(r, 14f * d, 14f * d, fill)
-                if (n.bmp != null) {
-                    val bg = Paint(Paint.ANTI_ALIAS_FLAG)
-                    bg.color = withA(0xFFF1F3F6.toInt(), a)
-                    canvas.drawRoundRect(r, 14f * d, 14f * d, bg)
-                }
-                val b = n.bmp
-                if (b != null) {
-                    val save = canvas.save()
-                    val clip = android.graphics.Path()
-                    clip.addRoundRect(r, 14f * d, 14f * d, android.graphics.Path.Direction.CW)
-                    canvas.clipPath(clip)
-                    val sx = side / b.width
-                    val sy = side / b.height
-                    val k = min(sx, sy) * 0.88f
-                    val dw = b.width * k
-                    val dh = b.height * k
-                    val dst = RectF(r.centerX() - dw / 2f, r.centerY() - dh / 2f, r.centerX() + dw / 2f, r.centerY() + dh / 2f)
-                    val bp = Paint(Paint.FILTER_BITMAP_FLAG)
-                    bp.alpha = (255 * a).toInt()
-                    canvas.drawBitmap(b, null, dst, bp)
-                    canvas.restoreToCount(save)
-                }
-                if (n.bmp == null) {
-                    val pp = Paint(Paint.ANTI_ALIAS_FLAG)
-                    pp.color = withA(n.color, a)
-                    pp.textAlign = Paint.Align.CENTER
-                    pp.textSize = 44f * d
-                    pp.typeface = android.graphics.Typeface.DEFAULT_BOLD
-                    canvas.drawText(n.label.take(1).uppercase(), r.centerX(), r.centerY() + 15f * d, pp)
-                }
-                canvas.drawRoundRect(r, 14f * d, 14f * d, line)
-                drawLines(canvas, n, -hh + side + 6f * d, lh)
-            }
-            else -> {
-                canvas.drawRoundRect(RectF(-hw, -hh, hw, hh), 14f * d, 14f * d, fill)
-                canvas.drawRoundRect(RectF(-hw, -hh, hw, hh), 14f * d, 14f * d, line)
-                drawLines(canvas, n, -(n.lines.size * lh) / 2f, lh)
-            }
+            roughRect(canvas, body, 14f * d, seed, false)
+            val top = -hh + side + 6f * d
+            drawLines(canvas, n, top, lh)
+            if (n.desc.isNotEmpty()) canvas.drawText(n.desc, 0f, top + n.lines.size * lh - sub.ascent() + 1f * d, sub)
+        } else {
+            fill.color = withA(0xFF16161C.toInt(), a)
+            roughRect(canvas, box, rad, seed, true)
+            roughRect(canvas, box, rad, seed, false)
+            val top = -(n.lines.size * lh + dh) / 2f
+            drawLines(canvas, n, top, lh)
+            if (n.desc.isNotEmpty()) canvas.drawText(n.desc, 0f, top + n.lines.size * lh - sub.ascent() + 1f * d, sub)
         }
         canvas.restore()
         text.color = 0xFFF2F3F5.toInt()
@@ -759,7 +851,7 @@ class DiagramView(
     }
 }
 
-class VisualOverlay(private val ctx: Context, private val spec: VSpec, private val onClosed: () -> Unit) {
+class VisualOverlay(private val ctx: Context, private val spec: VSpec, private val skeleton: Boolean = false, private val onClosed: () -> Unit) {
     private val wm = ctx.getSystemService(Context.WINDOW_SERVICE) as WindowManager
     private val main = Handler(Looper.getMainLooper())
     private val d = ctx.resources.displayMetrics.density
@@ -772,19 +864,36 @@ class VisualOverlay(private val ctx: Context, private val spec: VSpec, private v
     private var waiting: ChatStore.Listener? = null
     private var spoke = false
     private var closed = false
+    private var segNodes: List<VNode?> = emptyList()
+    private val dotViews = ArrayList<View>()
+    private var counter: TextView? = null
+    private var pauseBtn: TextView? = null
+    private var isPaused = false
 
     private fun dp(x: Int): Int = (x * d + 0.5f).toInt()
 
     private fun pill(label: String, filled: Boolean, click: () -> Unit): TextView = TextView(ctx).apply {
         text = label
         textSize = 13f
-        setTextColor(if (filled) Theme.onAc else 0xFFF2F3F5.toInt())
+        setTextColor(if (filled) 0xFFFFFFFF.toInt() else 0xFFF2F3F5.toInt())
         setPadding(dp(13), dp(8), dp(13), dp(8))
         background = GradientDrawable().apply {
             cornerRadius = dp(18).toFloat()
-            if (filled) setColor(Theme.ac) else { setColor(0x33FFFFFF); setStroke(dp(1), 0x44FFFFFF) }
+            if (filled) setColor(0xFF7C5CFF.toInt()) else { setColor(0x33FFFFFF); setStroke(dp(1), 0x44FFFFFF) }
         }
         setOnClickListener { click() }
+    }
+
+    private fun iconBtn(glyph: String, accent: Boolean, click: (TextView) -> Unit): TextView = TextView(ctx).apply {
+        text = glyph
+        textSize = 20f
+        gravity = Gravity.CENTER
+        setTextColor(0xFFF2F3F5.toInt())
+        background = GradientDrawable().apply {
+            shape = GradientDrawable.OVAL
+            if (accent) setColor(0xFF7C5CFF.toInt()) else { setColor(0xFF16161C.toInt()); setStroke(dp(1), 0x33FFFFFF) }
+        }
+        setOnClickListener { click(this) }
     }
 
     private fun statusBar(): Int {
@@ -794,18 +903,21 @@ class VisualOverlay(private val ctx: Context, private val spec: VSpec, private v
 
     fun open() {
         val r = FrameLayout(ctx)
-        r.setBackgroundColor(0xE6090A0D.toInt())
+        r.setBackgroundColor(0xF20B0B0F.toInt())
         val v = DiagramView(ctx, spec, { n -> showCard(n) }, { hideCard() })
         view = v
         r.addView(v, FrameLayout.LayoutParams(-1, -1))
 
         val bar = LinearLayout(ctx).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.END or Gravity.CENTER_VERTICAL }
-        fun gap() = LinearLayout.LayoutParams(-2, -2).apply { leftMargin = dp(6) }
-        bar.addView(pill("Replay", false) { replay() }, gap())
-        bar.addView(pill("Save image", false) { save() }, gap())
-        bar.addView(pill("Clear", false) { v.clear(); hideCard() }, gap())
-        bar.addView(pill("Close", true) { close() }, gap())
-        r.addView(bar, FrameLayout.LayoutParams(-1, -2, Gravity.TOP).apply { topMargin = statusBar() + dp(8); leftMargin = dp(12); rightMargin = dp(12) })
+        fun btn() = LinearLayout.LayoutParams(dp(48), dp(48)).apply { leftMargin = dp(6) }
+        bar.addView(iconBtn("↻", false) { replay() }, btn())
+        val pb = iconBtn("❚❚", false) { togglePause() }
+        pauseBtn = pb
+        bar.addView(pb, btn())
+        bar.addView(iconBtn("↓", false) { save() }, btn())
+        bar.addView(iconBtn("⌫", false) { v.clear(); hideCard() }, btn())
+        bar.addView(iconBtn("✕", true) { close() }, btn())
+        r.addView(bar, FrameLayout.LayoutParams(-1, -2, Gravity.TOP).apply { topMargin = statusBar() + dp(6); leftMargin = dp(12); rightMargin = dp(12) })
 
         if (spec.title.isNotBlank()) {
             val t = TextView(ctx).apply {
@@ -813,16 +925,58 @@ class VisualOverlay(private val ctx: Context, private val spec: VSpec, private v
                 textSize = 19f
                 typeface = Typeface.DEFAULT_BOLD
                 setTextColor(0xFFF2F3F5.toInt())
-                maxLines = 2
+                maxLines = 1
                 ellipsize = TextUtils.TruncateAt.END
             }
-            r.addView(t, FrameLayout.LayoutParams(-1, -2, Gravity.TOP).apply { topMargin = statusBar() + dp(60); leftMargin = dp(18); rightMargin = dp(18) })
+            r.addView(t, FrameLayout.LayoutParams(-1, -2, Gravity.TOP).apply { topMargin = statusBar() + dp(64); leftMargin = dp(18); rightMargin = dp(18) })
+        }
+
+        if (spec.kind == "diagram" && !skeleton) {
+            val seg = LinearLayout(ctx).apply {
+                orientation = LinearLayout.HORIZONTAL
+                setPadding(dp(3), dp(3), dp(3), dp(3))
+                background = GradientDrawable().apply { cornerRadius = dp(20).toFloat(); setColor(0xFF16161C.toInt()); setStroke(dp(1), 0x33FFFFFF) }
+            }
+            val tDiag = TextView(ctx)
+            val tHand = TextView(ctx)
+            fun paintSeg(hand: Boolean) {
+                for ((t, on) in listOf(tDiag to !hand, tHand to hand)) {
+                    t.setTextColor(if (on) 0xFFFFFFFF.toInt() else 0xFFA0A0AC.toInt())
+                    t.background = GradientDrawable().apply { cornerRadius = dp(16).toFloat(); setColor(if (on) 0xFF7C5CFF.toInt() else 0x00000000) }
+                }
+            }
+            for ((t, label) in listOf(tDiag to "Diagram", tHand to "Hand-drawn")) {
+                t.text = label
+                t.textSize = 13f
+                t.gravity = Gravity.CENTER
+                t.setPadding(dp(14), dp(7), dp(14), dp(7))
+                seg.addView(t)
+            }
+            tDiag.setOnClickListener { v.setSketch(false); paintSeg(false) }
+            tHand.setOnClickListener { v.setSketch(true); paintSeg(true) }
+            paintSeg(false)
+            r.addView(seg, FrameLayout.LayoutParams(-2, -2, Gravity.TOP or Gravity.START).apply { topMargin = statusBar() + dp(100); leftMargin = dp(16) })
+        }
+
+        val total = min(12, v.order.size)
+        if (!skeleton && spec.kind == "diagram" && total >= 2) {
+            val dots = LinearLayout(ctx).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL }
+            for (i in 0 until total) {
+                val dv = View(ctx)
+                dv.background = GradientDrawable().apply { cornerRadius = dp(4).toFloat(); setColor(0x33FFFFFF) }
+                dots.addView(dv, LinearLayout.LayoutParams(dp(8), dp(8)).apply { leftMargin = dp(4); rightMargin = dp(4) })
+                dotViews.add(dv)
+            }
+            val ctr = TextView(ctx).apply { textSize = 12f; setTextColor(0xFFA0A0AC.toInt()); setPadding(dp(8), 0, 0, 0) }
+            dots.addView(ctr)
+            counter = ctr
+            r.addView(dots, FrameLayout.LayoutParams(-2, -2, Gravity.BOTTOM or Gravity.CENTER_HORIZONTAL).apply { bottomMargin = dp(14) })
         }
 
         val c = LinearLayout(ctx).apply {
             orientation = LinearLayout.VERTICAL
             setPadding(dp(16), dp(14), dp(16), dp(14))
-            background = GradientDrawable().apply { cornerRadius = dp(20).toFloat(); setColor(0xFF17181D.toInt()); setStroke(dp(1), 0x33FFFFFF) }
+            background = GradientDrawable().apply { cornerRadius = dp(16).toFloat(); setColor(0xFF16161C.toInt()); setStroke(dp(1), 0x33FFFFFF) }
             visibility = View.GONE
         }
         val ct = TextView(ctx).apply { textSize = 16f; typeface = Typeface.DEFAULT_BOLD; setTextColor(0xFFF2F3F5.toInt()) }
@@ -833,7 +987,7 @@ class VisualOverlay(private val ctx: Context, private val spec: VSpec, private v
         c.addView(ct)
         c.addView(cb)
         c.addView(row)
-        r.addView(c, FrameLayout.LayoutParams(-1, -2, Gravity.BOTTOM).apply { leftMargin = dp(12); rightMargin = dp(12); bottomMargin = dp(32) })
+        r.addView(c, FrameLayout.LayoutParams(-1, -2, Gravity.BOTTOM).apply { leftMargin = dp(12); rightMargin = dp(12); bottomMargin = dp(52) })
         card = c; cardTitle = ct; cardBody = cb
 
         val lp = WindowManager.LayoutParams(
@@ -860,17 +1014,62 @@ class VisualOverlay(private val ctx: Context, private val spec: VSpec, private v
 
     private fun start() {
         view?.play(duration())
-        if (spec.say.isNotBlank()) {
-            spoke = true
-            main.postDelayed({ if (!closed) try { Voice.speak(ctx, spec.say) { } } catch (e: Throwable) {} }, 120)
+        main.postDelayed({ if (!closed) narrate() }, 120)
+    }
+
+    /** Speaks node by node: the intro, then each node in drawing order. The node that is being spoken glows and its dot lights up. */
+    private fun narrate() {
+        if (skeleton) return
+        val txt = ArrayList<String>()
+        val nd = ArrayList<VNode?>()
+        val order = view?.order ?: emptyList()
+        val intro = spec.say.trim()
+        val introWords = if (intro.isEmpty()) 0 else intro.split(Regex("\\s+")).size
+        val hasNodeSay = spec.kind == "diagram" && order.any { it.say.isNotBlank() || it.note.isNotBlank() }
+        if (intro.isNotEmpty() && (introWords <= 25 || !hasNodeSay)) { txt.add(intro); nd.add(null) }
+        if (hasNodeSay && !(intro.isNotEmpty() && introWords > 25 && order.none { it.say.isNotBlank() })) {
+            for (n in order) { txt.add(n.say.ifBlank { n.note }.ifBlank { n.label }); nd.add(n) }
         }
+        if (txt.isEmpty()) return
+        segNodes = nd
+        spoke = true
+        try { Voice.speakSegments(ctx, txt, { i -> onSeg(i) }, { view?.spotlight(null) }) } catch (e: Throwable) {}
+    }
+
+    private fun onSeg(i: Int) {
+        if (closed) return
+        val n = segNodes.getOrNull(i)
+        view?.spotlight(n)
+        if (n != null) setDot(segNodes.subList(0, i + 1).count { it != null } - 1)
+    }
+
+    private fun setDot(k: Int) {
+        for ((j, dv) in dotViews.withIndex()) {
+            val cur = j == k
+            val lp = dv.layoutParams as LinearLayout.LayoutParams
+            lp.width = dp(if (cur) 22 else 8)
+            dv.layoutParams = lp
+            (dv.background as? GradientDrawable)?.setColor(if (cur) 0xFF7C5CFF.toInt() else if (j < k) 0x887C5CFF.toInt() else 0x33FFFFFF)
+        }
+        counter?.text = if (k < 0) "" else (k + 1).toString() + "/" + (view?.order?.size ?: dotViews.size)
+    }
+
+    private fun togglePause() {
+        if (!spoke) return
+        if (isPaused) { Voice.resume(); isPaused = false; pauseBtn?.text = "❚❚" }
+        else { Voice.pause(); isPaused = true; pauseBtn?.text = "▶︎" }
     }
 
     private fun replay() {
         hideCard()
+        try { Voice.stop() } catch (e: Throwable) {}
+        isPaused = false
+        pauseBtn?.text = "❚❚"
+        view?.spotlight(null)
+        setDot(-1)
         view?.refit()
         view?.play(duration())
-        if (spec.say.isNotBlank()) { try { Voice.stop(); Voice.speak(ctx, spec.say) { } } catch (e: Throwable) {} ; spoke = true }
+        main.postDelayed({ if (!closed) narrate() }, 120)
     }
 
     private fun showCard(n: VNode) {
