@@ -291,6 +291,9 @@ How to work:
         // providers crawl. If the model finds it does need a tool, it says NEEDTOOLS and the full agent below takes over.
         val req0 = history.lastOrNull { it.role == "user" }?.content ?: ""
         val reqText = req0.substringBefore(Attach.MARK)
+        // Compactor joins consecutive messages of one role (and prepends a summary) with blank lines, so an old "draw ..." request can ride along
+        // with a new "hi". Only the newest paragraph decides whether this is a drawing request.
+        val visReq = VISUAL.containsMatchIn(reqText.trim().substringAfterLast("\n\n"))
         // the router learns from every message; a message like "no need to use the browser" corrects the one before it
         val wasCorrection = if (extraSystem.isEmpty() && !plainMode) try { IntentRouter.observe(ctx, reqText) } catch (e: Throwable) { false } else false
         if ((wasCorrection || CANCEL.containsMatchIn(reqText)) && reqText.trim().split(Regex("\\s+")).size <= 14 && !reqText.contains("http")) {
@@ -298,8 +301,8 @@ How to work:
             stopBrowsing()
             return chatRetry(conf, base + "\n\nThe user just told you to stop or drop what you were doing. Acknowledge in one short line, in character. Do not use any tool and do not continue the earlier task.", history.takeLast(4).dropWhile { it.role != "user" }, voice)
         }
-        if (extraSystem.isEmpty() && !plainMode && VISUAL.containsMatchIn(reqText) && reqText.length <= 400 && !reqText.contains("http", true) && android.provider.Settings.canDrawOverlays(ctx)) {
-            val fast = fastVisual(ctx, conf, reqText)
+        if (extraSystem.isEmpty() && !plainMode && visReq && reqText.length <= 400 && !reqText.contains("http", true) && android.provider.Settings.canDrawOverlays(ctx)) {
+            val fast = fastVisual(ctx, conf, reqText.trim().substringAfterLast("\n\n"))
             if (fast != null) return fast
         }
         // SetFit decides when it is loaded: plain chat takes the quick one-call path (small prompt, no tool loop) even when it has a word like
@@ -307,9 +310,9 @@ How to work:
         val sfOn = extraSystem.isEmpty() && !plainMode && try { IntentRouter.available(ctx) } catch (e: Throwable) { false }
         val sfChat = sfOn && !reqText.contains("http", true) && reqText.length <= 600 &&
             !(RESUME.containsMatchIn(reqText) && lastTask(ctx).isNotEmpty()) &&
-            !VISUAL.containsMatchIn(reqText) &&
+            !visReq &&
             !(try { IntentRouter.wantsTools(ctx, reqText) } catch (e: Throwable) { true })
-        if (!active && !VISUAL.containsMatchIn(reqText) && (if (sfOn) sfChat else casualMsg(req0))) {
+        if (!active && !visReq && (if (sfOn) sfChat else casualMsg(req0))) {
             val mine = gen
             ev("think")
             val lean = base + "\n\nQUICK CHAT: answer in character, short and natural, in one go. Only if the message really needs the phone, the web, a lookup, a reminder or any tool, reply with exactly NEEDTOOLS and nothing else."
@@ -325,7 +328,7 @@ How to work:
         val request = if (hLast >= 0) history[hLast].content.substringBefore(Attach.MARK) else ""
         val prevTask = lastTask(ctx)
         val resume = prevTask.isNotEmpty() && RESUME.containsMatchIn(request) && request.trim().split(Regex("\\s+")).size <= 8
-        val actionish = !plainMode && (resume || (hLast >= 0 && (VISUAL.containsMatchIn(request) || if (extraSystem.isEmpty() && try { IntentRouter.available(ctx) } catch (e: Throwable) { false }) (try { IntentRouter.wantsTools(ctx, request) } catch (e: Throwable) { false }) else ACTION_WORDS.containsMatchIn(request))))
+        val actionish = !plainMode && (resume || (hLast >= 0 && (VISUAL.containsMatchIn(request.trim().substringAfterLast("\n\n")) || if (extraSystem.isEmpty() && try { IntentRouter.available(ctx) } catch (e: Throwable) { false }) (try { IntentRouter.wantsTools(ctx, request) } catch (e: Throwable) { false }) else ACTION_WORDS.containsMatchIn(request))))
         val msgs = ArrayList<Msg>()
         if (actionish) {
             // old chatter in the history teaches the model to just comment, so keep only the latest turns plus a worked example
