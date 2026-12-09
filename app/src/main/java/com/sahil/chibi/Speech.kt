@@ -97,6 +97,7 @@ object Speech {
         "pocket" -> POCKET_FILES.all { File(modelDir(ctx, "pocket"), it).exists() }
         "tiny" -> TinyVoca.ready(ctx)
         "mirage" -> Mirage.ready(ctx)
+        "pengpt" -> PenGpt.ready(ctx)
         else -> false
     }
 
@@ -193,7 +194,7 @@ object Speech {
         val dis = JSONArray()
         for (k in listOf("tts", "kws", "asr", "pocket", "tiny", "mirage")) if (g.getBoolean(k, false)) dis.put(k)
         return JSONObject().put("busy", busy.isNotEmpty()).put("busyKind", busy).put("busyId", busyId).put("lastKind", lastKind).put("lastId", lastId).put("msg", msg).put("pct", pct)
-            .put("kws", ready(ctx, "kws")).put("asr", ready(ctx, "asr")).put("pocket", ready(ctx, "pocket")).put("mirage", ready(ctx, "mirage")).put("tiny", ready(ctx, "tiny")).put("tinyMsg", TinyVoca.stateMsg()).put("voices", installed).put("disabled", dis)
+            .put("kws", ready(ctx, "kws")).put("asr", ready(ctx, "asr")).put("pocket", ready(ctx, "pocket")).put("mirage", ready(ctx, "mirage")).put("tiny", ready(ctx, "tiny")).put("pengpt", ready(ctx, "pengpt")).put("pengptMsg", PenGpt.stateMsg()).put("tinyMsg", TinyVoca.stateMsg()).put("voices", installed).put("disabled", dis)
     }
 
     fun cancel() { cancelFlag = true }
@@ -235,6 +236,7 @@ object Speech {
         val app = ctx.applicationContext
         if (kind == "tiny") { installTiny(app); return }
         if (kind == "mirage") { installMirage(app); return }
+        if (kind == "pengpt") { installPenGpt(app); return }
         val url: String
         val dest: File
         val label: String
@@ -311,6 +313,34 @@ object Speech {
         }.start()
     }
 
+    /** PenGPT: one file (about 82 MB, handwriting + sketch + words) from the project release. Size is checked. */
+    private fun installPenGpt(app: Context) {
+        if (PenGpt.ready(app)) { lastKind = "pengpt"; lastId = ""; msg = "Already downloaded."; return }
+        cancelFlag = false
+        busy = "pengpt"; busyId = ""; lastKind = "pengpt"; lastId = ""; msg = "Starting..."; pct = 0
+        Thread {
+            val dest = PenGpt.file(app)
+            val tmp = File(dest.path + ".part")
+            try {
+                dest.parentFile?.mkdirs()
+                tmp.delete()
+                download(PenGpt.URL, tmp, "pengpt.npz")
+                if (tmp.length() != PenGpt.SIZE) throw RuntimeException("The file size is wrong (" + tmp.length() + "). Try again.")
+                synchronized(this) { PenGpt.release() }
+                dest.delete()
+                if (!tmp.renameTo(dest)) throw RuntimeException("Could not save the file.")
+                msg = "Done."
+            } catch (e: Throwable) {
+                msg = if (e.message == "Cancelled") "Cancelled." else "Failed: " + (e.message ?: e.toString()).take(160)
+            } finally {
+                tmp.delete()
+                pct = -1
+                busy = ""
+                busyId = ""
+            }
+        }.start()
+    }
+
     /** Mirage vision model: one file (about 22 MB) from Hugging Face at a fixed revision, checked against its SHA-256. */
     private fun installMirage(app: Context) {
         if (Mirage.ready(app)) { lastKind = "mirage"; lastId = ""; msg = "Already downloaded."; return }
@@ -344,6 +374,7 @@ object Speech {
     fun remove(ctx: Context, kind: String, id: String) {
         when (kind) {
             "mirage" -> { Mirage.release(); Mirage.file(ctx).delete() }
+            "pengpt" -> { PenGpt.release(); PenGpt.file(ctx).delete() }
             "tiny" -> { TinyVoca.release(); TinyVoca.dir(ctx).deleteRecursively(); TinyVoca.deleteWebCache(ctx) }
             "kws" -> modelDir(ctx, "kws").deleteRecursively()
             "asr" -> modelDir(ctx, "asr").deleteRecursively()

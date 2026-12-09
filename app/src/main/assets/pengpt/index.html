@@ -1,0 +1,77 @@
+<!doctype html>
+<html><head><meta charset="utf-8"><title>PenGPT</title>
+<script>
+// the model is kept as plain files on the phone, so the browser's own cache is not needed
+Object.defineProperty(window, 'caches', {value: {open: function () { return Promise.reject(new Error('off')) }}})
+</script>
+</head>
+<body>
+<script type="module">
+import {Pen, Words, mulberry} from './pen.js'
+
+const B = window.PGB
+const FILE = new URL('pengpt.npz', location.href).href
+const held = {}, said = new Map(), live = {}, latest = {}
+let job = 0, paused = false, wake = () => {}, timer = 0
+
+const load = (name, Kind) => held[name] = held[name] || Kind.load(FILE, name, (got, total) => B.progress(name, got, total))
+
+function enc(p) {
+  const a = new Array(p.length)
+  for (let i = 0; i < p.length; i++) a[i] = i % 3 === 2 ? p[i] : Math.round(p[i] * 1000) / 1000
+  return JSON.stringify(a)
+}
+
+function flush() {
+  timer = 0
+  for (const id in latest) {
+    const l = latest[id]
+    delete latest[id]
+    B.points(id, l.k, l.s, 1)
+  }
+}
+
+window.pgStart = async () => {
+  try {
+    const pen = await load('hand', Pen)
+    B.ready(JSON.stringify(pen.writers.slice(1)))
+  } catch (e) { B.fail(String(e && e.message || e)) }
+}
+
+window.pgCancel = () => { job++; paused = false; wake() }
+window.pgPause = on => {
+  paused = !!on
+  if (!paused) wake()
+}
+
+// m: {model: 'hand'|'sketch', words?: 'words', id, text, writer?, temperature, seed, draw?, source?, tune?}
+// A new job replaces the one before it. A written word arrives as its own piece; a drawing is sent whole each time it grows.
+window.pgRun = async json => {
+  const m = JSON.parse(json), id = ++job, sid = String(m.id)
+  paused = false
+  try {
+    const [pen, words] = await Promise.all([load(m.model, Pen), m.words && load(m.words, Words)])
+    if (id !== job) return
+    if (words) pen.encoder = text => said.get(text) || said.set(text, words.encode(text)).get(text)
+    const t0 = performance.now(), rng = mulberry(m.seed || 0)
+    for (let k = 0; k < (m.draw || 1); k++) {
+      const made = m.draw ? pen.draw(m.text, m.source || '', m.temperature, m.topK, rng, null, null, null, Object.assign(live, m.tune))
+        : pen.write(m.text, m.writer, m.temperature, m.topK, m.seed)
+      for await (const points of made) {
+        if (paused) await new Promise(go => wake = go)
+        if (id !== job) return
+        if (m.draw) {
+          latest[sid] = {k, s: enc(points)}
+          if (!timer) timer = setTimeout(flush, 250)
+        } else B.points(sid, k, enc(points), 0)
+      }
+    }
+    if (id !== job) return
+    flush()
+    B.done(sid, Math.round(performance.now() - t0))
+  } catch (e) {
+    if (id === job) { flush(); B.error(sid, String(e && e.message || e)) }
+  }
+}
+</script>
+</body></html>

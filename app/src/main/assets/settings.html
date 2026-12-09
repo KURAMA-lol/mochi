@@ -1031,6 +1031,14 @@ body.tmfs nav,body.tmfs #top,body.tmfs #dnav{visibility:hidden}
     <div id="vStat" style="color:var(--mut);font-size:13px;margin-top:8px"></div>
   </div>
   <div class="card">
+    <label style="margin-top:0">Hand-drawn <span class="mut">(PenGPT, runs on your phone)</span></label>
+    <div class="dl-top"><span class="mut">PenGPT handwriting + sketch models (about 82 MB)</span><span id="pgTick" class="dl-ok" style="display:none">&#10003; Downloaded</span></div>
+    <div class="dl-msg" id="pgStat" style="margin-top:4px">...</div>
+    <div class="pbar" id="pgBar" style="display:none"><i id="pgBarI"></i></div>
+    <div class="btns"><button class="b" id="pgGet" onclick="eGet('pengpt')">Download</button><button class="b ghost" id="pgCancel" style="display:none" onclick="Android.speechCancel();sTick()">Cancel</button><button class="b ghost" id="pgDel" style="display:none" onclick="eDel('pengpt')">Delete</button></div>
+    <p class="mu">Visual Mode, Hand-drawn tab: Nana writes labels and sketches objects stroke by stroke while she talks. PenGPT by Sam Greydanus (Apache-2.0). Slow on weak phones; without it the tab shows the normal cards.</p>
+  </div>
+  <div class="card">
     <label style="margin-top:0">Vision <span class="mut">(Mirage, runs on your phone)</span></label>
     <div class="dl-top"><span class="mut">Mirage vision model (about 22 MB)</span><span id="mgTick" class="dl-ok" style="display:none">&#10003; Downloaded</span></div>
     <div class="dl-msg" id="mgStat" style="margin-top:4px">...</div>
@@ -1080,6 +1088,8 @@ body.tmfs nav,body.tmfs #top,body.tmfs #dnav{visibility:hidden}
     sRow(s,'pk','pocket',s.pocket,'pocket','Not downloaded yet',cur,'pkStat');
     sRow(s,'ty','tiny',s.tiny,'tiny','Not downloaded yet',cur,'tyStat');
     sRow(s,'mg','mirage',s.mirage,'mirage','Not downloaded yet',cur,'mgStat');
+    sRow(s,'pg','pengpt',s.pengpt,'pengpt','Not downloaded yet',cur,'pgStat');
+    if(s.pengpt&&s.pengptMsg&&!(s.busy&&s.busyKind=='pengpt'))vg('pgStat').textContent='Downloaded. '+s.pengptMsg;
     if(s.tiny&&s.tinyMsg&&!(s.busy&&s.busyKind=='tiny'))vg('tyStat').textContent='Downloaded. '+s.tinyMsg;
     if(s.busy){if(!sTimer)sTimer=setInterval(sTick,500);}
     else if(sTimer){clearInterval(sTimer);sTimer=null;pFill();pkFill();gsAll();try{Android.earsApply()}catch(x){}}

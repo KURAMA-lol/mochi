@@ -1,0 +1,2 @@
+pen.js is the model code of PenGPT by Sam Greydanus (https://github.com/greydanus/pengpt, web/index.html, Apache License 2.0),
+with the page's own user interface removed. The model file pengpt.npz is not part of this app; it is downloaded from the project's release.

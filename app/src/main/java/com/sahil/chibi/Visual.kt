@@ -309,6 +309,49 @@ object VisualLayout {
     }
 }
 
+/** Pen strokes from PenGPT for one label or sketch: x,y,pen triplets turned into a Path. */
+class Ink(private val appendWords: Boolean) {
+    private val chunks = ArrayList<FloatArray>()
+    private var nextX = 0f
+    @Volatile var path: android.graphics.Path? = null
+    @Volatile var bounds = RectF()
+
+    @Synchronized fun set(json: String, replace: Boolean) {
+        val a = try { org.json.JSONArray(json) } catch (e: Throwable) { return }
+        val f = FloatArray(a.length()) { a.optDouble(it, 0.0).toFloat() }
+        if (f.size < 3) return
+        if (replace || !appendWords) { chunks.clear(); nextX = 0f }
+        var x0 = Float.MAX_VALUE; var x1 = -Float.MAX_VALUE
+        var i = 0
+        while (i + 2 < f.size) { x0 = min(x0, f[i]); x1 = max(x1, f[i]); i += 3 }
+        if (appendWords && !replace && chunks.isNotEmpty()) {
+            val off = nextX + 0.28f - x0
+            i = 0
+            while (i + 2 < f.size) { f[i] += off; i += 3 }
+            nextX = x1 + off
+        } else nextX = x1
+        chunks.add(f)
+        val pt = android.graphics.Path()
+        val r = RectF(Float.MAX_VALUE, Float.MAX_VALUE, -Float.MAX_VALUE, -Float.MAX_VALUE)
+        for (c in chunks) {
+            var down = false
+            var j = 0
+            while (j + 2 < c.size) {
+                val x = c[j]; val y = c[j + 1]
+                if (c[j + 2] == 1f) {
+                    if (!down) { pt.moveTo(x, y); pt.lineTo(x + 0.0005f, y) } else pt.lineTo(x, y)
+                    down = true
+                    r.left = min(r.left, x); r.right = max(r.right, x); r.top = min(r.top, y); r.bottom = max(r.bottom, y)
+                } else down = false
+                j += 3
+            }
+        }
+        if (r.right <= r.left && r.bottom <= r.top) return
+        bounds = r
+        path = pt
+    }
+}
+
 private class Step(val node: VNode?, val edge: VEdge?)
 
 /** The canvas: zoom with two fingers, drag empty space to move, drag a node to rearrange, tap a node to ask about it. */
@@ -336,12 +379,34 @@ class DiagramView(
     private val line = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.STROKE; strokeCap = Paint.Cap.ROUND; strokeJoin = Paint.Join.ROUND }
     private val text = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = 0xFFF2F3F5.toInt(); textSize = 14f * d; textAlign = Paint.Align.CENTER }
     private val sub = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = 0xFF9A9AA8.toInt(); textSize = 11.5f * d; textAlign = Paint.Align.CENTER }
-    private val hand: Typeface = Typeface.create("cursive", Typeface.NORMAL)
     @Volatile var spot: VNode? = null
     var sketch = false
     val order: List<VNode> get() = steps.mapNotNull { it.node }
     fun spotlight(n: VNode?) { spot = n; postInvalidate() }
     fun useSketch(b: Boolean) { sketch = b; postInvalidate() }
+    private val labelInk = java.util.concurrent.ConcurrentHashMap<VNode, Ink>()
+    private val sketchInk = java.util.concurrent.ConcurrentHashMap<VNode, Ink>()
+    fun labelOf(n: VNode): Ink = labelInk.getOrPut(n) { Ink(true) }
+    fun sketchOf(n: VNode): Ink = sketchInk.getOrPut(n) { Ink(false) }
+    fun hasLabel(n: VNode) = labelInk[n]?.path != null
+    fun hasSketch(n: VNode) = sketchInk[n]?.path != null
+    private val inkPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.STROKE; strokeCap = Paint.Cap.ROUND; strokeJoin = Paint.Join.ROUND }
+
+    /** Draws pen strokes inside [to], keeping their shape. [maxH] limits the height (labels). */
+    private fun drawInk(canvas: Canvas, ink: Ink, to: RectF, color: Int, width: Float, a: Float) {
+        val pt = ink.path ?: return
+        val b = ink.bounds
+        val bw = max(0.01f, b.width()); val bh = max(0.01f, b.height())
+        val k = min(to.width() / bw, to.height() / bh)
+        canvas.save()
+        canvas.translate(to.centerX(), to.centerY())
+        canvas.scale(k, k)
+        canvas.translate(-b.centerX(), -b.centerY())
+        inkPaint.color = withA(color, a)
+        inkPaint.strokeWidth = width / k
+        canvas.drawPath(pt, inkPaint)
+        canvas.restore()
+    }
 
     init {
         text.typeface = Typeface.DEFAULT
@@ -475,7 +540,7 @@ class DiagramView(
     }
 
     private fun drawDiagram(canvas: Canvas, p: Float) {
-        text.typeface = if (sketch) hand else Typeface.DEFAULT
+        text.typeface = Typeface.DEFAULT
         line.strokeWidth = 2.2f * d
         for (e in spec.edges) {
             val i = edgeStep[e] ?: continue
@@ -485,7 +550,7 @@ class DiagramView(
             val ex = ends[0] + (ends[2] - ends[0]) * easeOut(q)
             val ey = ends[1] + (ends[3] - ends[1]) * easeOut(q)
             line.color = withA(0xFFCFD3DA.toInt(), 0.9f)
-            if (sketch) wobbleLine(canvas, ends[0], ends[1], ex, ey, e.hashCode()) else canvas.drawLine(ends[0], ends[1], ex, ey, line)
+            canvas.drawLine(ends[0], ends[1], ex, ey, line)
             val ang = Math.atan2((ends[3] - ends[1]).toDouble(), (ends[2] - ends[0]).toDouble())
             val hl = 11f * d
             val hx = ex
@@ -519,37 +584,8 @@ class DiagramView(
         }
     }
 
-    private fun wobbleLine(c: Canvas, x1: Float, y1: Float, x2: Float, y2: Float, seed: Int) {
-        val r = java.util.Random(seed.toLong())
-        val dx = x2 - x1
-        val dy = y2 - y1
-        val len = max(1f, hypot(dx, dy))
-        val nx = -dy / len
-        val ny = dx / len
-        for (pass in 0..1) {
-            val j = (r.nextFloat() - 0.5f) * 5f * d
-            val k = (r.nextFloat() - 0.5f) * 7f * d
-            val pt = android.graphics.Path()
-            pt.moveTo(x1 + nx * j * 0.4f, y1 + ny * j * 0.4f)
-            pt.quadTo((x1 + x2) / 2f + nx * k, (y1 + y2) / 2f + ny * k, x2 + nx * j * 0.4f, y2 + ny * j * 0.4f)
-            c.drawPath(pt, line)
-        }
-    }
-
-    private fun roughRect(c: Canvas, r: RectF, rad: Float, seed: Int, fillIt: Boolean) {
-        if (!sketch) { c.drawRoundRect(r, rad, rad, if (fillIt) fill else line); return }
-        if (fillIt) { c.drawRoundRect(r, rad * 0.5f, rad * 0.5f, fill); return }
-        val rnd = java.util.Random(seed.toLong())
-        fun j(): Float = (rnd.nextFloat() - 0.5f) * 5f * d
-        for (pass in 0..1) {
-            val pt = android.graphics.Path()
-            pt.moveTo(r.left + j(), r.top + j())
-            pt.quadTo(r.centerX() + j(), r.top + j(), r.right + j(), r.top + j())
-            pt.quadTo(r.right + j(), r.centerY() + j(), r.right + j(), r.bottom + j())
-            pt.quadTo(r.centerX() + j(), r.bottom + j(), r.left + j(), r.bottom + j())
-            pt.quadTo(r.left + j(), r.centerY() + j(), r.left + j(), r.top + j())
-            c.drawPath(pt, line)
-        }
+    private fun roughRect(c: Canvas, r: RectF, rad: Float, fillIt: Boolean) {
+        c.drawRoundRect(r, rad, rad, if (fillIt) fill else line)
     }
 
     private fun drawNode(canvas: Canvas, n: VNode, q: Float) {
@@ -567,13 +603,12 @@ class DiagramView(
         val box = RectF(-hw, -hh, hw, hh)
         val lh = text.fontSpacing
         val dh = if (n.desc.isEmpty()) 0f else 15f * d
-        val seed = n.id.hashCode()
         val img = n.shape == "image"
         val circle = n.shape == "circle"
         val accent = 0xFF7C5CFF.toInt()
         val side = 120f * d
         val body = if (img) RectF(-side / 2f, -hh, side / 2f, -hh + side) else box
-        if (!sketch) {
+        run {
             fill.color = withA(0xFF000000.toInt(), 0.22f * a)
             canvas.drawRoundRect(RectF(body.left, body.top + 6f * d, body.right, body.bottom + 6f * d), rad, rad, fill)
             fill.color = withA(0xFF000000.toInt(), 0.12f * a)
@@ -591,13 +626,13 @@ class DiagramView(
         if (circle) {
             fill.color = withA(0xFF16161C.toInt(), a)
             canvas.drawOval(box, fill)
-            if (sketch) canvas.drawOval(RectF(box.left + 2f * d, box.top - 2f * d, box.right - 2f * d, box.bottom + 2f * d), line)
             canvas.drawOval(box, line)
             drawLines(canvas, n, -(n.lines.size * lh) / 2f, lh)
         } else if (img) {
-            val b = n.bmp
-            fill.color = withA(if (b != null) 0xFFF1F3F6.toInt() else ((n.color and 0xFFFFFF) or (0x55 shl 24)), a)
-            roughRect(canvas, body, 14f * d, seed, true)
+            val sk = if (sketch || n.failed) sketchInk[n]?.takeIf { it.path != null } else null
+            val b = if (sk != null) null else n.bmp
+            fill.color = withA(if (sk != null) 0xFF16161C.toInt() else if (b != null) 0xFFF1F3F6.toInt() else ((n.color and 0xFFFFFF) or (0x55 shl 24)), a)
+            roughRect(canvas, body, 14f * d, true)
             if (b != null) {
                 val save = canvas.save()
                 val clip = android.graphics.Path()
@@ -610,6 +645,8 @@ class DiagramView(
                 bp.alpha = (255 * a).toInt()
                 canvas.drawBitmap(b, null, RectF(body.centerX() - dw / 2f, body.centerY() - dh2 / 2f, body.centerX() + dw / 2f, body.centerY() + dh2 / 2f), bp)
                 canvas.restoreToCount(save)
+            } else if (sk != null) {
+                drawInk(canvas, sk, RectF(body.left + 10f * d, body.top + 10f * d, body.right - 10f * d, body.bottom - 10f * d), 0xFFF2F3F5.toInt(), 2.4f * d, a)
             } else {
                 val pp = Paint(Paint.ANTI_ALIAS_FLAG)
                 pp.color = withA(n.color, a)
@@ -618,14 +655,14 @@ class DiagramView(
                 pp.typeface = Typeface.DEFAULT_BOLD
                 canvas.drawText(n.label.take(1).uppercase(), body.centerX(), body.centerY() + 15f * d, pp)
             }
-            roughRect(canvas, body, 14f * d, seed, false)
+            roughRect(canvas, body, 14f * d, false)
             val top = -hh + side + 6f * d
             drawLines(canvas, n, top, lh)
             if (n.desc.isNotEmpty()) canvas.drawText(n.desc, 0f, top + n.lines.size * lh - sub.ascent() + 1f * d, sub)
         } else {
             fill.color = withA(0xFF16161C.toInt(), a)
-            roughRect(canvas, box, rad, seed, true)
-            roughRect(canvas, box, rad, seed, false)
+            roughRect(canvas, box, rad, true)
+            roughRect(canvas, box, rad, false)
             val top = -(n.lines.size * lh + dh) / 2f
             drawLines(canvas, n, top, lh)
             if (n.desc.isNotEmpty()) canvas.drawText(n.desc, 0f, top + n.lines.size * lh - sub.ascent() + 1f * d, sub)
@@ -635,6 +672,13 @@ class DiagramView(
     }
 
     private fun drawLines(canvas: Canvas, n: VNode, top: Float, lh: Float) {
+        val ink = if (sketch) labelInk[n]?.takeIf { it.path != null } else null
+        if (ink != null) {
+            val h = max(1, n.lines.size) * lh
+            val hw = max(40f * d, n.w - 20f * d) / 2f
+            drawInk(canvas, ink, RectF(-hw, top + h * 0.1f, hw, top + h * 0.95f), 0xFFF2F3F5.toInt(), 1.9f * d, text.alpha / 255f)
+            return
+        }
         var y = top - text.ascent()
         for (l in n.lines) { canvas.drawText(l, 0f, y, text); y += lh }
     }
@@ -953,7 +997,7 @@ class VisualOverlay(private val ctx: Context, private val spec: VSpec, private v
                 seg.addView(t)
             }
             tDiag.setOnClickListener { v.useSketch(false); paintSeg(false) }
-            tHand.setOnClickListener { v.useSketch(true); paintSeg(true) }
+            tHand.setOnClickListener { v.useSketch(true); paintSeg(true); startInk() }
             paintSeg(false)
             r.addView(seg, FrameLayout.LayoutParams(-2, -2, Gravity.TOP or Gravity.START).apply { topMargin = statusBar() + dp(100); leftMargin = dp(16) })
         }
@@ -1128,6 +1172,55 @@ class VisualOverlay(private val ctx: Context, private val spec: VSpec, private v
 
     private val imgPool = java.util.concurrent.Executors.newFixedThreadPool(8)
 
+    // ---- PenGPT: handwriting for labels and pen sketches for pictures, one job at a time ----
+    private val inkQ = java.util.ArrayDeque<Pair<Boolean, VNode>>()
+    private val inkSeen = HashSet<String>()
+    private var inkBusy = false
+    private var inkErrs = 0
+    private var inkSeq = 0
+
+    private fun inkAdd(sketchJob: Boolean, n: VNode) {
+        if (closed || !PenGpt.ready(ctx)) return
+        if (!inkSeen.add((if (sketchJob) "S" else "L") + n.id)) return
+        inkQ.add(sketchJob to n)
+        inkPump()
+    }
+
+    private fun inkPump() {
+        if (inkBusy || closed) return
+        val v = view ?: return
+        val (sk, n) = inkQ.poll() ?: return
+        inkBusy = true
+        val ink = if (sk) v.sketchOf(n) else v.labelOf(n)
+        val l = object : PenGpt.Listener {
+            override fun onPoints(id: String, json: String, replace: Boolean) { ink.set(json, replace); v.postInvalidate() }
+            override fun onDone(id: String, ms: Int) { inkErrs = 0; main.post { inkBusy = false; inkPump() } }
+            override fun onError(id: String, msg: String) {
+                main.post {
+                    inkBusy = false
+                    inkErrs++
+                    if (inkErrs >= 2) { inkQ.clear(); Toast.makeText(ctx, "PenGPT: " + msg.take(80), Toast.LENGTH_LONG).show() } else inkPump()
+                }
+            }
+        }
+        val id = "v" + (++inkSeq)
+        val phrase = if (n.img.isBlank() || n.img.startsWith("http") || n.img.startsWith("/")) n.label else n.img
+        if (sk) PenGpt.draw(ctx, id, phrase.take(60), inkSeq, l) else PenGpt.write(ctx, id, n.label.take(40), l)
+    }
+
+    /** Hand-drawn tab: write every label, then sketch up to three pictures. */
+    private fun startInk() {
+        val v = view ?: return
+        if (spec.kind != "diagram") return
+        if (!PenGpt.ready(ctx)) {
+            Toast.makeText(ctx, "PenGPT is not downloaded. Settings > Voice > Hand-drawn.", Toast.LENGTH_LONG).show()
+            return
+        }
+        for (n in v.order) inkAdd(false, n)
+        var k = 0
+        for (n in v.order.sortedBy { if (it.bmp == null) 0 else 1 }) if (n.shape == "image" && k < 3) { inkAdd(true, n); k++ }
+    }
+
     private fun loadImages() {
         for (n in spec.nodes) {
             if (n.shape != "image" || n.img.isBlank()) continue
@@ -1139,7 +1232,7 @@ class VisualOverlay(private val ctx: Context, private val spec: VSpec, private v
                         else -> ImageFind.load(ctx, n.img).get(14, java.util.concurrent.TimeUnit.SECONDS)
                     }
                 } catch (e: Throwable) { null }
-                if (bm != null) main.post { n.bmp = bm; view?.invalidate() } else main.post { n.failed = true; view?.invalidate() }
+                if (bm != null) main.post { n.bmp = bm; view?.invalidate() } else main.post { n.failed = true; view?.invalidate(); inkAdd(true, n) }
             }
         }
     }
@@ -1148,6 +1241,8 @@ class VisualOverlay(private val ctx: Context, private val spec: VSpec, private v
         if (closed) return
         closed = true
         try { imgPool.shutdownNow() } catch (e: Throwable) {}
+        inkQ.clear()
+        try { PenGpt.cancel() } catch (e: Throwable) {}
         waiting?.let { ChatStore.removeListener(it) }
         if (spoke) try { Voice.stop() } catch (e: Throwable) {}
         val r = root
