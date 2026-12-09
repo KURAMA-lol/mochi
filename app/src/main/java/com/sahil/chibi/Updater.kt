@@ -36,7 +36,7 @@ object Updater {
         Pair(l.getOrElse(0) { "" }, l.getOrElse(1) { "" })
     } catch (e: Exception) { Pair("", "") }
 
-    class Info(val sha: String, val date: String, val assetId: Long, val size: Long, val name: String) {
+    class Info(val sha: String, val date: String, val assetId: Long, val size: Long, val name: String, val digest: String = "") {
         fun json(): String = JSONObject().put("sha", sha).put("short", sha.take(7)).put("date", date).put("size", size).put("name", name).toString()
     }
 
@@ -67,7 +67,7 @@ object Updater {
         if (asset == null || sha.length < 7) return null
         val mine = installed(c).first
         if (mine.isNotEmpty() && mine == sha) return null
-        return Info(sha, o.optString("published_at").take(16).replace('T', ' '), asset.optLong("id"), asset.optLong("size"), o.optString("name"))
+        return Info(sha, o.optString("published_at").take(16).replace('T', ' '), asset.optLong("id"), asset.optLong("size"), o.optString("name"), asset.optString("digest").removePrefix("sha256:").lowercase())
     }
 
     @Volatile private var cancelled = false
@@ -83,6 +83,15 @@ object Updater {
      * Downloads the APK into the cache folder and can resume. A finished file of this same build is reused, so tapping Update again
      * goes straight to the installer instead of downloading it all again. progress gets 0..100.
      */
+    private fun sha256(f: File): String {
+        val md = java.security.MessageDigest.getInstance("SHA-256")
+        f.inputStream().use { i -> val b = ByteArray(65536); while (true) { val r = i.read(b); if (r < 0) break; md.update(b, 0, r) } }
+        return md.digest().joinToString("") { "%02x".format(it) }
+    }
+
+    /** A saved or finished file must match the checksum GitHub gives for the asset, otherwise it is thrown away and the next try starts from zero. */
+    private fun intact(info: Info, f: File): Boolean = info.digest.length != 64 || sha256(f) == info.digest
+
     fun download(c: Context, info: Info, progress: (Int) -> Unit): File {
         cancelled = false
         val dir = c.cacheDir
@@ -90,12 +99,12 @@ object Updater {
         val tag = info.assetId.toString()
         val old = try { idf.readText().trim() } catch (e: Exception) { "" }
         if (old != tag) { part.delete(); done.delete(); idf.writeText(tag) }
-        if (done.exists() && info.size > 0 && done.length() == info.size) { progress(100); return done }
+        if (done.exists() && info.size > 0 && done.length() == info.size) { if (intact(info, done)) { progress(100); return done }; done.delete(); part.delete() }
         done.delete()
         var start = if (part.exists()) part.length() else 0L
         if (info.size > 0 && start > info.size) { part.delete(); start = 0L }
         fun pct(): Int = if (info.size > 0) (part.length() * 100 / info.size).toInt() else 0
-        if (info.size > 0 && start == info.size) { part.renameTo(done); progress(100); return done }
+        if (info.size > 0 && start == info.size) { if (intact(info, part)) { part.renameTo(done); progress(100); return done }; part.delete(); start = 0L }
         val tk = token(c)
         try {
             var cn = api("/releases/assets/" + info.assetId, tk, "application/octet-stream")
@@ -131,6 +140,7 @@ object Updater {
         } finally { conn = null }
         if (info.size > 0 && part.length() != info.size) throw Paused("Download incomplete (" + pct() + "%). Tap Resume to continue.")
         if (part.length() < 1_000_000) { part.delete(); throw RuntimeException("The downloaded file is too small, something went wrong.") }
+        if (!intact(info, part)) { part.delete(); throw RuntimeException("The downloaded file was damaged (checksum does not match). Tap Update to download it again.") }
         done.delete()
         if (!part.renameTo(done)) { part.copyTo(done, true); part.delete() }
         return done
@@ -157,7 +167,13 @@ object Updater {
                         if (confirm != null) { confirm.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK); ctx.startActivity(confirm); onMsg?.invoke("Confirm the update on the screen that just opened.") }
                     }
                     PackageInstaller.STATUS_SUCCESS -> { onMsg?.invoke("Updated."); unreg(ctx); try { File(ctx.cacheDir, "update.apk").delete() } catch (e: Exception) {} }
-                    else -> { onMsg?.invoke("Install did not finish: " + msg.ifEmpty { "code $st" }); unreg(ctx) }
+                    else -> {
+                        if (msg.contains("PARSE_FAILED") || msg.contains("did not verify")) {
+                            // the saved file is damaged: drop it so the next Update downloads a fresh copy
+                            try { File(ctx.cacheDir, "update.apk").delete(); File(ctx.cacheDir, "update.part").delete() } catch (e: Exception) {}
+                        }
+                        onMsg?.invoke("Install did not finish: " + msg.ifEmpty { "code $st" }); unreg(ctx)
+                    }
                 }
             }
         }
