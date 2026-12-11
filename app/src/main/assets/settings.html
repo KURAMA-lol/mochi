@@ -4,6 +4,22 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1">
 <title>Nana</title>
+<style id="firstpaint">html:not(.nvok) nav:not(.dk){visibility:hidden}</style>
+<script id="firstpaintjs">
+/* Paint the saved accent and mode on the very first frame, so the default orange and the plain bottom bar never show for a moment. */
+(function(){try{
+var h=document.documentElement;setTimeout(function(){h.classList.add('nvok');},4000);
+var t=JSON.parse(Android.getTheme());if(!t||!t.accent)return;
+var A={peach:['#ff9f6e','#ffb892','#1a0d05'],rose:['#ff7a9c','#ff9db6','#2a0a14'],violet:['#a78bfa','#c4b0ff','#12082e'],sky:['#5bb8ff','#8fd0ff','#04121f'],gold:['#f5c451','#ffd98a','#241a02']};
+var L=t.mode==='light',m=t.accent==='mono',a;
+if(m)a=L?['#16181d','#3a3e47','#f5f6f8']:['#f2f3f5','#ffffff','#0e0f12'];else a=A[t.accent]||A.peach;
+function rgb(x){return [1,3,5].map(function(i){return parseInt(x.substr(i,2),16);});}
+var c=rgb(a[0]),act=a[0];
+if(L&&!m)act='#'+c.map(function(v){return Math.round(v*.62).toString(16).padStart(2,'0');}).join('');
+var s=h.style;s.setProperty('--ac',a[0]);s.setProperty('--ac2',a[1]);s.setProperty('--onac',a[2]);s.setProperty('--act',act);s.setProperty('--acr',c.join(','));
+if(t.mode)h.dataset.mode=t.mode;
+}catch(e){}})();
+</script>
 <style>
 :root{--bg:#0e0f12;--tx:#f2f3f5;--mut:#8c919d;--line:rgba(255,255,255,.10);--field:rgba(255,255,255,.07);--card:rgba(255,255,255,.06);--card2:rgba(255,255,255,.08);
 --g1:rgba(255,255,255,.11);--g2:rgba(255,255,255,.03);--gl:rgba(255,255,255,.15);--gh:rgba(255,255,255,.24);--gs:rgba(0,0,0,.30);--navbg:rgba(14,15,18,.55);--drawbg:rgba(18,19,24,.62);--sw:rgba(255,255,255,.16);--dim:#4a505b;--knob:#e8e9ec;
@@ -1901,7 +1917,7 @@ document.addEventListener('change',function(e){var t=e.target;if(!t||!t.matches|
 </script>
 <style id="dockcss">
 nav.dk{left:50%;right:auto;width:184px;height:48px;padding:0;display:block;overflow:hidden;transform:translateX(-50%) translateZ(0);border-radius:30px;cursor:pointer;
-  transition:width .5s cubic-bezier(.2,1,.3,1),height .5s cubic-bezier(.2,1,.3,1),border-radius .5s cubic-bezier(.2,1,.3,1),box-shadow .3s}
+  transition:width .3s cubic-bezier(.2,1,.3,1),height .3s cubic-bezier(.2,1,.3,1),border-radius .3s cubic-bezier(.2,1,.3,1),box-shadow .2s}
 nav.dk::before{display:none}
 nav.dk.open{width:calc(100% - 24px);height:min(276px,46vh);border-radius:36px;cursor:default}
 nav.dk .nn{position:absolute;top:7px;left:50%;width:24px;height:3px;margin-left:-12px;border-radius:2px;background:currentColor;color:var(--mut);opacity:.5;pointer-events:none}
@@ -1909,12 +1925,12 @@ nav.dk .nc{position:absolute;inset:0;display:flex;align-items:center;justify-con
 nav.dk .nc svg{width:17px;height:17px}
 nav.dk.open .nc{opacity:0;transform:translateY(-8px)}
 nav.dk .ng{position:absolute;inset:0;padding:22px 12px 12px;display:grid;grid-template-columns:repeat(3,1fr);grid-auto-rows:1fr;gap:8px;opacity:0;pointer-events:none;transform:translateY(14px) scale(.97);transition:opacity .16s,transform .3s}
-nav.dk.open .ng{opacity:1;pointer-events:auto;transform:none;transition:opacity .28s .14s,transform .45s .1s cubic-bezier(.2,1,.3,1)}
+nav.dk.open .ng{opacity:1;pointer-events:auto;transform:none;transition:opacity .2s .04s,transform .32s .02s cubic-bezier(.2,1,.3,1)}
 nav.dk .ng button{flex:none;padding:0;gap:6px;justify-content:center;font-size:12px;font-weight:600;border-radius:22px;background:var(--card);border:1px solid var(--line);box-shadow:inset 1px 1px 0 var(--rim),inset -1px -1px 0 var(--rim2)}
 nav.dk .ng button svg{width:21px;height:21px}
 nav.dk .ng button.on{background:var(--lens);color:var(--act)}
 #dnav{display:none}
-#nscrim{position:fixed;inset:0;background:rgba(0,0,0,.38);opacity:0;pointer-events:none;transition:opacity .35s;z-index:7}
+#nscrim{position:fixed;inset:0;background:rgba(0,0,0,.38);opacity:0;pointer-events:none;transition:opacity .2s;z-index:7}
 #nscrim.on{opacity:1;pointer-events:auto}
 </style>
 <script id="dockjs">
@@ -1933,7 +1949,7 @@ function sync(){var b=nav.querySelector('.ng button.on')||nav.querySelector('.ng
 function set(o){nav.classList.toggle('open',o);sc.classList.toggle('on',o);}
 nav.addEventListener('click',function(e){
   if(!nav.classList.contains('open')){set(true);return;}
-  if(e.target.closest&&e.target.closest('.ng button'))setTimeout(function(){set(false);sync();},140);
+  if(e.target.closest&&e.target.closest('.ng button'))setTimeout(function(){set(false);sync();},60);
 });
 sc.addEventListener('click',function(){set(false);});
 var y0=null;nav.addEventListener('touchstart',function(e){y0=e.touches[0].clientY;},{passive:true});
@@ -2264,7 +2280,7 @@ window.NanaGuide=(function(){
 (function(){function sv(){try{Android.saveAppMap(NanaGuide.map());}catch(e){}}setTimeout(sv,1500);setTimeout(sv,6000);})();
 </script>
 <style id="navxcss">
-nav.dk{transition:width .5s cubic-bezier(.2,1,.3,1),height .5s cubic-bezier(.2,1,.3,1),border-radius .5s cubic-bezier(.2,1,.3,1),box-shadow .3s,transform .32s cubic-bezier(.2,.8,.2,1)}
+nav.dk{transition:width .3s cubic-bezier(.2,1,.3,1),height .3s cubic-bezier(.2,1,.3,1),border-radius .3s cubic-bezier(.2,1,.3,1),box-shadow .2s,transform .26s cubic-bezier(.2,.8,.2,1)}
 nav.dk.nvh:not(.open){transform:translateX(-50%) translateY(86px) translateZ(0)}
 #pgName{transition:font-size .22s ease}
 body.sc #pgName{font-size:17px}
