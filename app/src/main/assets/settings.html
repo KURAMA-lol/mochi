@@ -2374,5 +2374,91 @@ document.addEventListener('touchstart',function(e){
 document.addEventListener('touchstart',function(e){if(lp.classList.contains('on')&&!(e.target.closest&&e.target.closest('#navlp')))lpHide();},{passive:true,capture:true});
 }catch(x){}})();
 </script>
+<style id="homexcss">
+#home .hero{padding:18px 18px;border-radius:26px;background:linear-gradient(145deg,var(--g1),var(--g2)),var(--card);border:1px solid var(--gl)}
+#home .hero .dot{width:14px;height:14px;flex:0 0 14px}
+#home .hero b{font-size:19px;letter-spacing:-.02em}
+#home .hero .hxd{font-size:12px;color:var(--mut);margin-bottom:3px}
+#home .hero button{min-width:92px;border-radius:999px}
+.hxst{display:grid;grid-template-columns:repeat(4,1fr);gap:8px;margin:10px 0}
+.hxst div{background:var(--card);border:1px solid var(--line);border-radius:18px;padding:10px 4px;text-align:center}
+.hxst b{display:block;font-size:19px;font-weight:600;font-variant-numeric:tabular-nums;color:var(--tx)}
+.hxst span{display:block;font-size:11px;color:var(--mut);margin-top:2px}
+.hxask{display:flex;gap:8px;align-items:center;margin:10px 0 8px}
+.hxask input{flex:1;min-width:0;border-radius:999px;padding:12px 16px}
+.hxask button{flex:none;width:46px;height:46px;min-height:46px;padding:0;border-radius:50%;display:grid;place-items:center}
+.hxask button svg{width:20px;height:20px}
+.hxch{display:flex;gap:8px;overflow-x:auto;padding:2px 0 6px;scrollbar-width:none}
+.hxch::-webkit-scrollbar{display:none}
+.hxch button{flex:none;background:var(--field);border:1px solid var(--line);border-radius:999px;padding:8px 13px;font:inherit;font-size:12.5px;color:var(--tx)}
+.hxch button:active{border-color:var(--ac)}
+.hxq{display:grid;grid-template-columns:repeat(3,1fr);gap:8px;margin:10px 0}
+.hxq button{background:var(--card);border:1px solid var(--line);border-radius:20px;padding:14px 4px 11px;font:inherit;font-size:12px;font-weight:600;color:var(--tx);display:flex;flex-direction:column;align-items:center;gap:7px;transition:transform .15s,border-color .15s}
+.hxq button:active{transform:scale(.96);border-color:var(--ac)}
+.hxq button svg{width:23px;height:23px;color:var(--act)}
+.hxn textarea{width:100%;min-height:58px;resize:none;border-radius:16px}
+.hxn .row{display:flex;gap:8px;margin-top:8px}
+.hxn .li small{white-space:pre-wrap}
+.hxnl{margin-top:8px}
+.hxnl .li{display:flex;align-items:flex-start;justify-content:space-between;gap:8px;padding:9px 0;border-top:1px solid var(--line);font-size:14px}
+.hxnl .li span{flex:1;min-width:0;white-space:pre-wrap;word-break:break-word}
+.hxnl .li button{flex:none;background:none;border:0;color:var(--act);font:inherit;font-size:12.5px;padding:2px 6px}
+.hxnl .li button.d{color:var(--mut)}
+@media (prefers-reduced-motion:reduce){.hxq button{transition:none}}
+</style>
+<script id="homexjs">
+(function(){try{
+var home=document.getElementById('home');if(!home)return;
+function E(s){return String(s).replace(/[&<>"]/g,function(c){return {'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c];});}
+function I(n){try{return ri(n);}catch(e){return '';}}
+function go(t){try{tab(t);}catch(e){}}
+function ask(v){v=String(v||'').trim();if(!v)return;try{Android.chatSend(v);}catch(e){}go('chat');}
+window.hxAsk=ask;
+/* date line in the hero */
+var hl=home.querySelector('.hero .hl > div');
+if(hl&&!hl.querySelector('.hxd')){var d=document.createElement('div');d.className='hxd';d.id='hxDate';hl.insertBefore(d,hl.firstChild);}
+function fillDate(){var e=document.getElementById('hxDate');if(e)e.textContent=new Date().toLocaleDateString(undefined,{weekday:'long',day:'numeric',month:'long'});}
+fillDate();
+/* blocks inserted right after the hero card */
+var hero=home.querySelector('.hero');var wrap=hero&&hero.parentNode;if(!hero||!wrap)return;
+var stats=document.createElement('div');stats.className='hxst';stats.id='hxStats';
+stats.innerHTML='<div><b id="hxDays">0</b><span>Days</span></div><div><b id="hxMsgs">0</b><span>Messages</span></div><div><b id="hxFacts">0</b><span>Memories</span></div><div><b id="hxRem">0</b><span>Reminders</span></div>';
+var askw=document.createElement('div');
+askw.innerHTML='<div class="hxask"><input id="hxIn" type="text" placeholder="Ask Nana" autocomplete="off" enterkeyhint="send"><button class="b" id="hxGo" aria-label="Send"><svg viewBox="0 0 24 24" fill="none"><path d="M5 12h13M13 6l6 6-6 6" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg></button></div>'
+ +'<div class="hxch" id="hxCh"></div>';
+var q=document.createElement('div');q.className='hxq';
+var Q=[['ChatRoundDots','Chat',"go('chat')"],['PhoneRing','Voice call',"callToggle()"],['UserHeart','Call her',"Android.summon()"],['Globe','Her browser',"Android.openBrowser()"],['Notebook','Memory',"go('mem')"],['Bolt','Skills',"go('skills')"]];
+Q.forEach(function(x){var b=document.createElement('button');b.type='button';b.innerHTML=I(x[0])+'<span>'+x[1]+'</span>';b.addEventListener('click',function(){try{if(x[1]==='Voice call')callToggle();else if(x[1]==='Call her')Android.summon();else if(x[1]==='Her browser')Android.openBrowser();else go({'Chat':'chat','Memory':'mem','Skills':'skills'}[x[1]]);}catch(e){}});q.appendChild(b);});
+var ref=hero.nextSibling;
+[stats,askw,q].forEach(function(n){wrap.insertBefore(n,ref);});
+var CH=['Remind me in 30 min to drink water','What is on my screen?','Show how a watch works','Tell me something fun'];
+var chE=document.getElementById('hxCh');
+CH.forEach(function(t){var b=document.createElement('button');b.type='button';b.textContent=t;b.addEventListener('click',function(){var i=document.getElementById('hxIn');i.value=t;i.focus();});chE.appendChild(b);});
+var inp=document.getElementById('hxIn');
+document.getElementById('hxGo').addEventListener('click',function(){ask(inp.value);inp.value='';});
+inp.addEventListener('keydown',function(e){if(e.key==='Enter'){e.preventDefault();ask(inp.value);inp.value='';}});
+/* quick notes: kept on this phone, in this page's storage */
+var NK='nx_notes';
+function load(){try{var a=JSON.parse(localStorage.getItem(NK)||'[]');return Array.isArray(a)?a:[];}catch(e){return [];}}
+function save(a){try{localStorage.setItem(NK,JSON.stringify(a.slice(0,60)));}catch(e){}}
+var nh=document.createElement('h2');nh.textContent='Quick notes';
+var nc=document.createElement('div');nc.className='card hxn';
+nc.innerHTML='<textarea id="hxNt" placeholder="Jot something down" rows="2"></textarea><div class="row"><button class="b" id="hxNa" type="button" style="flex:1">Save note</button></div><div class="hxnl" id="hxNl"></div>';
+var rh=null;[].slice.call(home.querySelectorAll('h2')).forEach(function(h){if(/^Recent actions/.test(h.textContent))rh=h;});
+if(rh){rh.parentNode.insertBefore(nh,rh);rh.parentNode.insertBefore(nc,rh);}else{wrap.appendChild(nh);wrap.appendChild(nc);}
+function drawNotes(){var l=document.getElementById('hxNl');if(!l)return;var a=load();
+ l.innerHTML=a.length?a.map(function(n,i){return '<div class="li"><span>'+E(n.t)+'</span><button type="button" data-a="ask" data-i="'+i+'">Ask Nana</button><button type="button" class="d" data-a="del" data-i="'+i+'">Delete</button></div>';}).join(''):'<div class="mut" style="padding-top:6px">Nothing saved yet.</div>';}
+document.getElementById('hxNa').addEventListener('click',function(){var t=document.getElementById('hxNt');var v=t.value.trim();if(!v)return;var a=load();a.unshift({t:v,at:Date.now()});save(a);t.value='';drawNotes();});
+document.getElementById('hxNl').addEventListener('click',function(e){var b=e.target.closest&&e.target.closest('button[data-a]');if(!b)return;var i=+b.getAttribute('data-i');var a=load();
+ if(b.getAttribute('data-a')==='del'){a.splice(i,1);save(a);drawNotes();}else if(a[i]){ask(a[i].t);}});
+drawNotes();
+/* numbers */
+function nums(){if(!home.classList.contains('on'))return;
+ try{var b=JSON.parse(Android.getBond());document.getElementById('hxDays').textContent=b.days||0;document.getElementById('hxMsgs').textContent=b.msgs||0;document.getElementById('hxFacts').textContent=b.facts||0;}catch(e){}
+ try{var r=JSON.parse(Android.getReminders());document.getElementById('hxRem').textContent=r.length||0;}catch(e){}
+ fillDate();}
+nums();setInterval(nums,5000);
+}catch(x){}})();
+</script>
 </body>
 </html>
