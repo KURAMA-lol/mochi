@@ -536,12 +536,35 @@ class DiagramView(
         val cb = cut(e.b) + 5f * d
         val ux = dx / len
         val uy = dy / len
-        return floatArrayOf(e.a.x + ux * ca, e.a.y + uy * ca, e.b.x - ux * cb, e.b.y - uy * cb)
+        // Two links between the same pair (a cycle) would draw on top of each other: push each sideways a little.
+        val two = spec.edges.any { it.a === e.b && it.b === e.a }
+        val off = if (two) 9f * d else 0f
+        val ox = -uy * off
+        val oy = ux * off
+        return floatArrayOf(e.a.x + ux * ca + ox, e.a.y + uy * ca + oy, e.b.x - ux * cb + ox, e.b.y - uy * cb + oy)
+    }
+
+    private val placedLabels = ArrayList<RectF>()
+
+    /** Finds a spot along the link for its label that touches no other label and no box. */
+    private fun labelRect(ends: FloatArray, tw: Float): RectF {
+        var best: RectF? = null
+        for (t in floatArrayOf(0.5f, 0.38f, 0.62f, 0.28f, 0.72f)) {
+            val mx = ends[0] + (ends[2] - ends[0]) * t
+            val my = ends[1] + (ends[3] - ends[1]) * t
+            val r = RectF(mx - tw / 2f - 6f * d, my - 11f * d, mx + tw / 2f + 6f * d, my + 9f * d)
+            if (best == null) best = r
+            val hitLabel = placedLabels.any { RectF.intersects(it, r) }
+            val hitNode = spec.nodes.any { n -> RectF.intersects(RectF(n.x - n.w / 2f, n.y - n.h / 2f, n.x + n.w / 2f, n.y + n.h / 2f), r) }
+            if (!hitLabel && !hitNode) return r
+        }
+        return best!!
     }
 
     private fun drawDiagram(canvas: Canvas, p: Float) {
         text.typeface = Typeface.DEFAULT
         line.strokeWidth = 2.2f * d
+        placedLabels.clear()
         for (e in spec.edges) {
             val i = edgeStep[e] ?: continue
             val q = (p - i).coerceIn(0f, 1f)
@@ -563,15 +586,15 @@ class DiagramView(
             path.close()
             canvas.drawPath(path, fill)
             if (e.label.isNotBlank() && q > 0.7f) {
-                val mx = (ends[0] + ends[2]) / 2f
-                val my = (ends[1] + ends[3]) / 2f
                 val a = ((q - 0.7f) / 0.3f).coerceIn(0f, 1f)
                 text.textSize = 12f * d
                 val tw = text.measureText(e.label)
+                val lr = labelRect(ends, tw)
+                placedLabels.add(lr)
                 fill.color = withA(0xFF101114.toInt(), 0.92f * a)
-                canvas.drawRoundRect(RectF(mx - tw / 2f - 6f * d, my - 11f * d, mx + tw / 2f + 6f * d, my + 9f * d), 8f * d, 8f * d, fill)
+                canvas.drawRoundRect(lr, 8f * d, 8f * d, fill)
                 text.color = withA(0xFFE6E8EC.toInt(), a)
-                canvas.drawText(e.label, mx, my + 4f * d, text)
+                canvas.drawText(e.label, lr.centerX(), lr.top + 15f * d, text)
                 text.textSize = 14f * d
                 text.color = 0xFFF2F3F5.toInt()
             }
