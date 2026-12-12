@@ -1,0 +1,100 @@
+<!doctype html>
+<html><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no">
+<style>html,body{margin:0;height:100%;background:transparent;overflow:hidden}#c{position:fixed;left:0;top:0;width:100%;height:100%;display:block}</style></head>
+<body><canvas id="c"></canvas>
+<script>
+/* Layered 2D avatar. Same page API as the Nana player: H.s(action, facingRight, talking, mood), H.look(x,y), H.poke(). */
+(function(){
+var cv=document.getElementById('c'),cx=cv.getContext('2d');
+var id=(new URLSearchParams(location.search)).get('char')||'sori';
+function fail(e){try{HinaNative.err(String((e&&e.message)||e));}catch(x){}}
+var st={a:'idle',r:true,t:false,m:'neutral'},look={x:0,y:0,tx:0,ty:0,until:0},act={kind:'',at:0},starUntil=0;
+var rig=null,P=[],img={},W=864,H=1152,blinkAt=1500,blinkEnd=0,t0=performance.now();
+var HEAD=/^(head|face)$/,FOLLOW=/^(eye_|brow_|mouth_|nose|ear_|face_|ahoge|hair_|back_hair|headdress|bow_head|glasses|blush|cat_ear|horn|halo)/,SWAY=/(twintail|hair_side|ahoge|tassel|pom|tail|wing|cape|ribbon)/;
+function part(p){return p.id;}
+function fit(){var r=window.devicePixelRatio||1,w=cv.clientWidth,h=cv.clientHeight;if(cv.width!==Math.round(w*r)||cv.height!==Math.round(h*r)){cv.width=Math.round(w*r);cv.height=Math.round(h*r);}}
+function loadImg(src){return new Promise(function(res,rej){var i=new Image();i.onload=function(){res(i);};i.onerror=function(){rej(new Error('image '+src));};i.src=src;});}
+function ease(x){return x<0?0:x>1?1:x*x*(3-2*x);}
+window.H={
+  s:function(a,r,t,m){st.a=a;st.r=r;st.t=t;st.m=m||'neutral';},
+  look:function(x,y){if(st.a==='sleep')return;look.tx=Math.max(-1,Math.min(1,x));look.ty=Math.max(-1,Math.min(1,y));look.until=performance.now()+2200;},
+  poke:function(){act={kind:'hop',at:performance.now()};starUntil=performance.now()+1600;}
+};
+function curAct(now){
+  var k=st.a,iv=k==='walk'?550:k==='run'?350:k==='drag'?500:k==='wave'?1200:k==='look'?1500:0;
+  if(iv&&now-act.at>iv)act={kind:k==='drag'?'shake':(k==='wave'||k==='look')?'tilt':'hop',at:now};
+}
+function frame(now){
+  requestAnimationFrame(frame);
+  if(!rig)return;
+  fit();curAct(now);
+  var t=(now-t0)/1000,sleep=st.a==='sleep';
+  if(look.until&&now>look.until){look.until=0;look.tx=0;look.ty=0;}
+  if(st.a==='walk'||st.a==='run'){look.tx=st.r?0.9:-0.9;look.ty=0.05;}
+  else if(st.a==='sus'){look.tx=Math.sin(t*2.4)>0?0.9:-0.9;look.ty=0.1;}
+  look.x+=(look.tx-look.x)*0.15;look.y+=(look.ty-look.y)*0.15;
+  var breath=Math.sin(t*(sleep?0.9:1.6))*1.6;
+  var ap=(now-act.at)/600,hop=0,tilt=0,shake=0;
+  if(act.kind&&ap<1){var e=Math.sin(ap*Math.PI);if(act.kind==='hop')hop=-26*e;else if(act.kind==='tilt')tilt=0.07*e;else if(act.kind==='shake')shake=Math.sin(ap*24)*10*(1-ap);}
+  var headRot=look.x*0.05+Math.sin(t*0.7)*0.008+tilt+(sleep?0.1:0);
+  var headDx=look.x*6+shake,headDy=look.y*4+breath+hop+(sleep?10:0)+(st.a==='sit'?10:0);
+  if(now>blinkAt){blinkEnd=now+130;blinkAt=now+2200+Math.random()*3200;if(Math.random()<0.18)blinkAt=now+330;}
+  var blink=sleep||now<blinkEnd;
+  var m=st.m,star=now<starUntil||m==='excited'||m==='love'||st.a==='wave';
+  var talk=0;if(st.t&&!sleep)talk=Math.max(0,0.5+0.45*Math.sin(t*13)*Math.sin(t*3.1+1));
+  var open=talk>0.25,pout=!open&&(m==='sad'||m==='shy'||m==='angry');
+  var browDy=m==='sad'?3:m==='happy'||m==='excited'||m==='love'?-2:m==='angry'?1:0;
+  var cw=cv.width,ch=cv.height;cx.setTransform(1,0,0,1,0,0);cx.clearRect(0,0,cw,ch);
+  /* show head and upper body: a window of 760 rig units, centred on the head */
+  var sh=760,top=rig.top,k=ch/sh,ox=cw/2-(rig.headPivot?rig.headPivot[0]:W/2)*k,oy=-top*k;
+  var hp=rig.headPivot||[W/2,366];
+  function base(){cx.setTransform(k,0,0,k,ox,oy);}
+  function head(c,f){c.translate(hp[0]+headDx*f,hp[1]+headDy*f);c.rotate(headRot*f);c.translate(-hp[0],-hp[1]);}
+  var cache={};
+  for(var i=0;i<P.length;i++){
+    var p=P[i],pid=p.id,im=img[pid];if(!im||p.visible===false)continue;
+    var isEye=/^eye_[LR]_/.test(pid),kind=isEye?pid.replace(/^eye_[LR]_/,''):'';
+    if(isEye){
+      var closedPart=kind==='closed';
+      if(closedPart&&!blink)continue;
+      if(!closedPart&&blink&&/^(sclera|iris|iris_glow|highlight_main|highlight_sub|starry|lashes_upper|lashes_lower|crease)$/.test(kind))continue;
+      if(kind==='starry'&&!star)continue;
+      if((kind==='highlight_main'||kind==='highlight_sub')&&star)continue;
+    }
+    if(pid==='mouth_closed'&&(open||pout))continue;
+    if(/^mouth_(cavity|tongue|teeth|lip_open)$/.test(pid)&&!open)continue;
+    if(pid==='mouth_pout'&&!pout)continue;
+    var follows=HEAD.test(p.group)||FOLLOW.test(pid);
+    var ex=0,ey=0;
+    if(isEye&&/^(iris|iris_glow|highlight_main|highlight_sub|starry)$/.test(kind)){ex=look.x*5;ey=look.y*3;}
+    if(/^brow_/.test(pid))ey=browDy;
+    var rot=0,pv=p.pivot||[0,0];
+    if(SWAY.test(pid)){rot=Math.sin(t*1.7+i)*0.035-headDx*0.002;}
+    cx.save();base();
+    if(follows)head(cx,/^back_hair$/.test(pid)?0.5:1);
+    else{cx.translate(0,breath*0.6+(/^(arm_|skirt|body|jacket)/.test(pid)?0:0));if(/^arm_/.test(pid)){cx.translate(pv[0],pv[1]);cx.rotate(Math.sin(t*1.3+(pid==='arm_L'?0:1.5))*0.012);cx.translate(-pv[0],-pv[1]);}}
+    if(rot){cx.translate(pv[0],pv[1]);cx.rotate(rot);cx.translate(-pv[0],-pv[1]);}
+    var b=p.bounds;
+    if(p.clipBy&&img[p.clipBy]){
+      var cb=(P.filter(function(q){return q.id===p.clipBy;})[0]||{}).bounds;
+      if(cb){
+        var oc=document.createElement('canvas');oc.width=Math.ceil(cb.w);oc.height=Math.ceil(cb.h);var o=oc.getContext('2d');
+        o.drawImage(im,b.x-cb.x+ex,b.y-cb.y+ey,b.w,b.h);o.globalCompositeOperation='destination-in';o.drawImage(img[p.clipBy],0,0,cb.w,cb.h);
+        cx.drawImage(oc,cb.x,cb.y,cb.w,cb.h);
+      }
+    }else{cx.drawImage(im,b.x+ex,b.y+ey,b.w,b.h);}
+    cx.restore();
+  }
+}
+(async function(){
+  try{
+    var r=await fetch('chars/'+id+'/rig.json');if(!r.ok)throw new Error('no rig for '+id);
+    rig=await r.json();W=rig.canvasWidth;H=rig.canvasHeight;rig.top=Math.max(0,Math.min.apply(null,rig.parts.map(function(p){return p.bounds.y;}))-12);
+    P=rig.parts.slice().sort(function(a,b){return a.zIndex-b.zIndex;});
+    await Promise.all(P.map(function(p){var f=String(p.src).split('/').pop();return loadImg('chars/'+id+'/parts/'+f).then(function(i){img[p.id]=i;});}));
+    try{HinaNative.ready();}catch(x){}
+    requestAnimationFrame(frame);
+  }catch(e){rig=null;fail(e);}
+})();
+})();
+</script></body></html>

@@ -43,6 +43,17 @@ jobs:
           bun build /tmp/livliv/src/index.ts --outfile app/src/main/assets/nana/player.js --minify --target browser
           ls -la app/src/main/assets/nana app/src/main/assets/nana/model
 
+      - name: Fetch extra avatar packs (CC BY-NC-ND 4.0, not stored in this repo)
+        run: |
+          git clone --depth 1 --filter=blob:none --sparse https://github.com/Misakago/langcore-live2d-studio /tmp/l2d
+          git -C /tmp/l2d sparse-checkout set --no-cone /public/characters/sori /public/characters/lana /public/characters/kuroha /public/characters/CREDITS.md /docs/ASSETS_LICENSE.md
+          git -C /tmp/l2d fetch --depth 1 origin cd5bd63da17c8f655f068284fb987981759a7972 && git -C /tmp/l2d checkout FETCH_HEAD || echo "pinned commit not fetched, using latest main"
+          mkdir -p app/src/main/assets/live2d/chars
+          for c in sori lana kuroha; do cp -r /tmp/l2d/public/characters/$c app/src/main/assets/live2d/chars/$c; rm -f app/src/main/assets/live2d/chars/$c/avatar.png; done
+          cp /tmp/l2d/docs/ASSETS_LICENSE.md app/src/main/assets/live2d/ASSETS_LICENSE.md
+          cp /tmp/l2d/public/characters/CREDITS.md app/src/main/assets/live2d/CREDITS.md
+          ls -R app/src/main/assets/live2d | head -30
+
       - name: Fetch Agent-Reach (MIT, not stored in this repo)
         run: |
           git clone https://github.com/Panniantong/Agent-Reach /tmp/agentreach

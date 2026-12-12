@@ -47,7 +47,12 @@ class ChibiView(ctx: Context) : FrameLayout(ctx) {
         @Volatile var lastError: String = ""
         private const val PATCH_X = 124f
         private const val PATCH_Y = 122f
-        fun charId(c: Context): String = "nana"
+        /** Extra 2D avatars (assets/live2d/chars/<id>). Anything else means the normal Nana. */
+        val PACKS = setOf("sori", "lana", "kuroha")
+        fun charId(c: Context): String {
+            val id = try { c.getSharedPreferences("char_cfg", Context.MODE_PRIVATE).getString("id", "nana") ?: "nana" } catch (e: Throwable) { "nana" }
+            return if (id in PACKS) id else "nana"
+        }
         fun has3d(c: Context): Boolean = true
     }
 
@@ -69,6 +74,7 @@ class ChibiView(ctx: Context) : FrameLayout(ctx) {
     private var pendingDouble = false
 
     private var wv: WebView? = null
+    private val pack: String = charId(ctx)
     private var lastS = ""
     private val stateTick: Runnable = object : Runnable {
         override fun run() {
@@ -115,7 +121,7 @@ class ChibiView(ctx: Context) : FrameLayout(ctx) {
         if (p.isEmpty()) p = "index.html"
         if (p.contains("..")) return reply("text/plain", ByteArray(0), 404)
         return try {
-            val data = context.assets.open("nana/" + p).use { it.readBytes() }
+            val data = context.assets.open((if (pack == "nana") "nana/" else "live2d/") + p).use { it.readBytes() }
             reply(mime(p), data, 200)
         } catch (e: Exception) { reply("text/plain", ByteArray(0), 404) }
     }
@@ -134,7 +140,7 @@ class ChibiView(ctx: Context) : FrameLayout(ctx) {
                 override fun shouldInterceptRequest(view: WebView, request: WebResourceRequest): WebResourceResponse? = serve(request.url)
             }
             addView(w, LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.MATCH_PARENT))
-            w.loadUrl("https://hina.local/index.html")
+            w.loadUrl("https://hina.local/index.html" + (if (pack == "nana") "" else "?char=" + pack))
             wv = w
             postDelayed(stateTick, 300)
         } catch (e: Throwable) {

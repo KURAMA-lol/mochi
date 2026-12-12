@@ -923,13 +923,19 @@ body.tmfs nav,body.tmfs #top,body.tmfs #dnav{visibility:hidden}
   </div>
   <div class="card">
     <label style="margin-top:0">Character</label>
-    <div style="font-size:15px;margin:4px 0">Nana</div>
+    <div id="chrRow" style="display:flex;gap:8px;flex-wrap:wrap;margin:8px 0"></div>
+    <div class="mut" style="margin-bottom:6px">Nana is the normal look. Sori, Lana and Kuroha are layered 2D test avatars that blink, look around and move their mouth when she talks. Pick one and Nana restarts.</div>
     <div class="mut">Characters: LivLiv (livliv.ai). Shown with LivLiv Player (Apache-2.0). Free for personal, non-commercial use; not for sale or redistribution.</div>
+    <div class="mut" style="margin-top:6px">Sori, LanA, Kuroha: artwork by Jake-wide7god, aed312961-web and sukecom-code, from Misakago/langcore-live2d-studio, CC BY-NC-ND 4.0. Personal, non-commercial use.</div>
     <div id="nanaErr" style="color:var(--bad);font-size:12px;margin-top:6px"></div>
   </div>
   <script>
   function nanaErr(){try{var i=JSON.parse(Android.modelInfo());document.getElementById('nanaErr').textContent=i.error?('Nana could not start, showing the plain sprite: '+i.error):'';}catch(x){}}
   setTimeout(nanaErr,500);setInterval(nanaErr,4000);
+  var CHR=[['nana','Nana'],['sori','Sori'],['lana','Lana'],['kuroha','Kuroha']];
+  function chrDraw(){var cur='nana';try{cur=Android.getChar();}catch(e){}var r=document.getElementById('chrRow');if(!r)return;r.innerHTML=CHR.map(function(c){return '<button class="b'+(c[0]===cur?'':' ghost')+'" onclick="chrPick(\''+c[0]+'\')">'+c[1]+'</button>';}).join('');}
+  function chrPick(i){try{Android.setChar(i);}catch(e){}setTimeout(chrDraw,300);}
+  chrDraw();
   </script>
 </section>
 
