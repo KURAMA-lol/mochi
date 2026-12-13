@@ -49,6 +49,7 @@ object Visual {
     fun show(c: Context, a: JSONObject): String {
         val app = c.applicationContext
         if (!Settings.canDrawOverlays(app)) return "Error: the 'display over other apps' permission is off. Ask the user to turn it on for Nana in Settings, then try again."
+        Explain.close()
         val spec = try { VisualSpec.parse(a) } catch (e: Exception) { return "Error: bad drawing spec (" + (e.message ?: "") + ")." }
         if (spec.kind == "diagram" && spec.nodes.isEmpty()) return "Error: give nodes (and edges), or flow like \"A -> B -> C\"."
         if (spec.kind != "diagram" && spec.data.isEmpty()) return "Error: a chart needs data like [{\"label\":\"A\",\"value\":3}]."
