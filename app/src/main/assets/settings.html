@@ -2468,55 +2468,30 @@ nums();setInterval(nums,5000);
 }catch(x){}})();
 </script>
 <style id="glxcss">
-#glbg{display:none;position:fixed;inset:-6%;z-index:-1;pointer-events:none;overflow:hidden}
-html.glx #glbg{display:block;animation:glxd 26s ease-in-out infinite alternate}
-#glbg canvas{width:100%;height:100%;display:block;image-rendering:auto}
-#glbg::after{content:"";position:absolute;inset:0;background:rgba(0,0,0,.34)}
-html[data-mode=black] #glbg::after{background:rgba(0,0,0,.52)}
-html[data-mode=light] #glbg::after{background:rgba(255,255,255,.10)}
-@keyframes glxd{from{transform:translate3d(-2.5%,-1.5%,0) scale(1.04)}to{transform:translate3d(2.5%,1.5%,0) scale(1.04)}}
-html.glx body{background:transparent!important}
-html.glx{background:var(--bg)}
-html.glx:not([data-mode=light]){--mut:#b3b8c4}
-html.glx :is(.card,.glass,details.p,.rule,.pc,.kpi,#seg,.hxst div,.hxq button,.hxch button,#top,#menuBtn){
- background:linear-gradient(140deg,rgba(255,255,255,.20),rgba(255,255,255,.04) 42%,rgba(255,255,255,.08) 100%),rgba(8,10,14,.46)!important;
- -webkit-backdrop-filter:blur(5px) saturate(190%) brightness(1.12)!important;backdrop-filter:blur(5px) saturate(190%) brightness(1.12)!important;
- border:1px solid rgba(255,255,255,.26)!important;
- box-shadow:inset 1.5px 1.5px 1px rgba(255,255,255,.55),inset -1.5px -1.5px 1px rgba(255,255,255,.16),inset 2.5px 0 0 rgba(255,70,100,.16),inset -2.5px 0 0 rgba(70,160,255,.18),inset 0 0 26px rgba(255,255,255,.06),0 14px 32px rgba(0,0,0,.30)!important}
-html.glx #top{border-radius:26px 26px 0 0;border-width:0 0 1px 0!important}
-html.glx nav.dk{background:linear-gradient(140deg,rgba(255,255,255,.22),rgba(255,255,255,.05) 45%,rgba(255,255,255,.10)),rgba(8,10,14,.34)!important;-webkit-backdrop-filter:blur(6px) saturate(200%) brightness(1.15)!important;backdrop-filter:blur(6px) saturate(200%) brightness(1.15)!important;border:1px solid rgba(255,255,255,.30)!important;box-shadow:inset 1.5px 1.5px 1px rgba(255,255,255,.6),inset -1.5px -1.5px 1px rgba(255,255,255,.18),inset 3px 0 0 rgba(255,70,100,.16),inset -3px 0 0 rgba(70,160,255,.2),0 18px 40px rgba(0,0,0,.4)!important}
-html.glx[data-mode=light] :is(.card,.glass,details.p,.rule,.pc,.kpi,#seg,.hxst div,.hxq button,.hxch button,#top,#menuBtn){
- background:linear-gradient(140deg,rgba(255,255,255,.75),rgba(255,255,255,.25) 45%,rgba(255,255,255,.45)),rgba(255,255,255,.18)!important;border-color:rgba(255,255,255,.85)!important;
- box-shadow:inset 1.5px 1.5px 1px #fff,inset -1.5px -1.5px 1px rgba(255,255,255,.6),inset 2.5px 0 0 rgba(255,70,100,.10),inset -2.5px 0 0 rgba(70,160,255,.12),0 12px 28px rgba(40,50,80,.16)!important}
-html.glx[data-mode=light] nav.dk{background:linear-gradient(140deg,rgba(255,255,255,.8),rgba(255,255,255,.3) 45%,rgba(255,255,255,.5)),rgba(255,255,255,.2)!important;border-color:#fff!important}
-html.glx :is(input,select,textarea){background:rgba(0,0,0,.22)!important;border:1px solid rgba(255,255,255,.22)!important}
-html.glx[data-mode=light] :is(input,select,textarea){background:rgba(255,255,255,.55)!important}
+html.glx :is(.card,.glass,details.p,.rule,.pc,.kpi,#seg,.hxst div,.hxq button,.hxch button,#menuBtn){
+ background:linear-gradient(140deg,rgba(255,255,255,.13),rgba(255,255,255,.015) 40%,rgba(255,255,255,.05) 100%)!important;
+ -webkit-backdrop-filter:blur(2px) saturate(170%) brightness(1.08)!important;backdrop-filter:blur(2px) saturate(170%) brightness(1.08)!important;
+ border:1px solid rgba(255,255,255,.20)!important;
+ box-shadow:inset 1.5px 1.5px 1px rgba(255,255,255,.5),inset -1.5px -1.5px 1px rgba(255,255,255,.14),inset 2.5px 0 0 rgba(255,70,100,.14),inset -2.5px 0 0 rgba(70,160,255,.16),inset 0 0 22px rgba(255,255,255,.05),0 10px 26px rgba(0,0,0,.22)!important}
+html.glx #top{background:linear-gradient(180deg,rgba(255,255,255,.10),rgba(255,255,255,.02))!important;-webkit-backdrop-filter:blur(3px) saturate(170%) brightness(1.06)!important;backdrop-filter:blur(3px) saturate(170%) brightness(1.06)!important;border:0!important;border-bottom:1px solid rgba(255,255,255,.18)!important;box-shadow:inset 0 1.5px 1px rgba(255,255,255,.4)!important}
+html.glx nav.dk{background:linear-gradient(140deg,rgba(255,255,255,.16),rgba(255,255,255,.02) 45%,rgba(255,255,255,.06))!important;-webkit-backdrop-filter:blur(3px) saturate(180%) brightness(1.1)!important;backdrop-filter:blur(3px) saturate(180%) brightness(1.1)!important;border:1px solid rgba(255,255,255,.26)!important;box-shadow:inset 1.5px 1.5px 1px rgba(255,255,255,.55),inset -1.5px -1.5px 1px rgba(255,255,255,.16),inset 3px 0 0 rgba(255,70,100,.14),inset -3px 0 0 rgba(70,160,255,.18),0 14px 34px rgba(0,0,0,.3)!important}
+html.glx[data-mode=light] :is(.card,.glass,details.p,.rule,.pc,.kpi,#seg,.hxst div,.hxq button,.hxch button,#menuBtn){
+ background:linear-gradient(140deg,rgba(255,255,255,.55),rgba(255,255,255,.12) 45%,rgba(255,255,255,.3))!important;border-color:rgba(255,255,255,.9)!important;
+ box-shadow:inset 1.5px 1.5px 1px #fff,inset -1.5px -1.5px 1px rgba(255,255,255,.6),inset 2.5px 0 0 rgba(255,70,100,.09),inset -2.5px 0 0 rgba(70,160,255,.11),0 10px 24px rgba(40,50,80,.14)!important}
+html.glx[data-mode=light] nav.dk{background:linear-gradient(140deg,rgba(255,255,255,.6),rgba(255,255,255,.15) 45%,rgba(255,255,255,.35))!important;border-color:#fff!important}
+html.glx[data-mode=light] #top{background:linear-gradient(180deg,rgba(255,255,255,.6),rgba(255,255,255,.2))!important}
 html.glx .dl.glxb{justify-content:space-between}
-@media (prefers-reduced-motion:reduce){html.glx #glbg{animation:none}}
 </style>
 <script id="glxjs">
 (function(){try{
 var R=document.documentElement;
 function on(){try{return localStorage.getItem('nx_glass')!=='0';}catch(e){return true;}}
-var bg=document.createElement('div');bg.id='glbg';var cv=document.createElement('canvas');cv.width=150;cv.height=270;bg.appendChild(cv);document.body.insertBefore(bg,document.body.firstChild);
-function paint(){
- var x=cv.getContext('2d'),W=cv.width,H=cv.height,im=x.createImageData(W,H),d=im.data;
- var s=(getComputedStyle(R).getPropertyValue('--acr')||'255,159,110').split(',').map(function(v){return +v||0;});
- var L=R.dataset.mode==='light',k=0;
- for(var j=0;j<H;j++)for(var i=0;i<W;i++){
-  var u=i/W*0.56,v=j/H;
-  var ph=(u*0.47+v*0.88)*34+1.7*Math.sin(v*5+u*6)+0.9*Math.sin(u*14-v*4);
-  var a=Math.sin(ph+0.9),b=0.14+0.62*(0.5+0.5*a),sp=Math.pow(Math.max(0,a),14)*0.5;
-  for(var c=0;c<3;c++){var val=s[c]*b*1.1+255*sp;if(L)val=255-(255-val)*0.5;d[k++]=Math.max(0,Math.min(255,val));}
-  d[k++]=255;}
- x.putImageData(im,0,0);}
-function apply(){R.classList.toggle('glx',on());if(on())paint();label();}
 var btn=null;
 function label(){if(btn)btn.querySelector('b').textContent=on()?'On':'Off';}
+function apply(){R.classList.toggle('glx',on());label();}
 var acc=document.querySelector('#drawer .accSw');
 if(acc){btn=document.createElement('button');btn.className='dl glxb';btn.type='button';btn.innerHTML='<span>Glass look</span><b></b>';btn.addEventListener('click',function(){try{localStorage.setItem('nx_glass',on()?'0':'1');}catch(e){}apply();});acc.parentNode.insertBefore(btn,acc.nextSibling);}
 apply();
-new MutationObserver(function(){if(on())paint();}).observe(R,{attributes:true,attributeFilter:['style','data-mode']});
 }catch(e){}})();
 </script>
 </body>
